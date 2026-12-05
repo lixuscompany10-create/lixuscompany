@@ -1134,6 +1134,37 @@ input[type=text],input[type=password],input[type=number],input[type=date],input[
   .main{padding-left:0 !important;}
 }
 
+
+/* ============================================================
+   v5 · factura rápida, reposición y descarga de inventario
+   ============================================================ */
+.btn-wa{background:var(--ok);border-color:var(--ok);color:var(--text-inv);}
+.btn-wa:hover{filter:brightness(1.06);}
+.fx-total{display:flex;justify-content:space-between;align-items:flex-end;gap:16px;padding:14px 16px;border-radius:var(--r-lg);background:var(--surface-2);border:1px solid var(--line);}
+.fx-total .fx-l{display:block;font-size:12px;color:var(--text-3);font-weight:500;}
+.fx-total strong{display:block;font-family:var(--font-display);font-size:30px;line-height:1.1;font-weight:600;letter-spacing:-.01em;font-variant-numeric:tabular-nums;}
+.fx-total .fx-meta{text-align:right;font-size:12.5px;color:var(--text-2);line-height:1.45;}
+.fx-total .fx-pago{text-transform:capitalize;}
+.fx-items{margin-top:6px;max-height:220px;overflow:auto;}
+.fx-items .li-title{white-space:normal;}
+.fx-acciones{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:14px;}
+.fx-acciones .btn-wa{grid-column:1/-1;}
+#formReponer .seg button{display:flex;align-items:center;justify-content:center;gap:6px;}
+.rp-grupo{border:1px solid var(--line);border-radius:var(--r-lg);padding:4px 14px;background:var(--surface-2);}
+.rp-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:10px 0 8px;border-bottom:1px solid var(--line);font-size:13.5px;}
+.rp-row{display:flex;align-items:center;gap:12px;padding:10px 0;border-bottom:1px solid var(--line);}
+.rp-row:last-child{border-bottom:none;}
+.rp-main{flex:1;min-width:0;}
+.rp-main .li-sub{display:flex;align-items:center;gap:8px;}
+.rp-cant{display:flex;flex-direction:column;align-items:flex-end;gap:2px;}
+.rp-cant input{width:76px;text-align:right;}
+.li-end.flex{justify-content:flex-end;}
+@media (max-width:640px){
+  .fx-acciones{grid-template-columns:1fr;}
+  .fx-total strong{font-size:26px;}
+  .rp-row{gap:10px;}
+  .rp-cant input{width:64px;}
+}
 </style>
 </head>
 <body>
@@ -1186,6 +1217,9 @@ const state = {
   puedeInstalar: false,     // el navegador ofreció instalar la app
   escaner: null,            // instancia del lector de códigos activo
   imagenVista: null,        // producto mostrado en el visor de foto grande
+  cols: { garantiaProd:false, garantiaItem:false, revisado:false },  // columnas nuevas de la v5 en Supabase
+  reponerCant: {}, reponerExtra: [], reponerModo: 'llegada',
+  confirmando: false, facturaPDF: null,
   categorias: [], proveedores: [], productos: [], clientes: [],
   ventas: [], ventaItems: [], movimientos: [], config: {}, ajustes: {}
 };
@@ -1303,6 +1337,7 @@ async function cargarDatos(){
     state.movimientos = mov.data || [];
     state.config = Object.fromEntries((cfg.data||[]).map(r => [r.key, r.value]));
     state.ajustes = Object.fromEntries((ajs.data||[]).map(r => [r.key, r.value]));
+    await detectarColumnas();
   }catch(err){
     console.error(err);
     toast('No se pudieron cargar los datos. Revisa la conexión con Supabase.', 'error');
@@ -1461,6 +1496,7 @@ const ICONOS = {
   image:'<rect width="18" height="18" x="3" y="3" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"/>',
   panelOpen:'<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M9 3v18"/><path d="m14 9 3 3-3 3"/>',
   panelClose:'<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M9 3v18"/><path d="m16 15-3-3 3-3"/>',
+  message:'<path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/>',
   sparkle:'<path d="M9.94 14.06A2 2 0 0 0 8.5 12.62L2.37 11.04a.5.5 0 0 1 0-.96L8.5 8.5a2 2 0 0 0 1.44-1.44l1.58-6.13a.5.5 0 0 1 .96 0L14.06 7.06A2 2 0 0 0 15.5 8.5l6.13 1.58a.5.5 0 0 1 0 .96L15.5 12.62a2 2 0 0 0-1.44 1.44l-1.58 6.13a.5.5 0 0 1-.96 0z"/>',
 };
 function ic(nombre, clase){
@@ -2013,7 +2049,7 @@ function tabDashboard(esAdmin){
           <span class="tnum">${fmtNum(p.stock_actual)} de mín. ${fmtNum(stockBajoUmbral(p))}</span>
         </div>
       </div>
-      ${esAdmin ? `<div class="li-end"><button class="btn btn-sm" data-action="reponer" data-id="${p.id}" aria-label="Reponer ${esc(p.nombre)}">Reponer</button></div>` : ''}
+      ${esAdmin ? `<div class="li-end flex gap4"><button class="btn btn-icon btn-sm" data-action="editar-producto" data-id="${p.id}" title="Editar producto" aria-label="Editar ${esc(p.nombre)}">${ic('pencil','ic-sm')}</button><button class="btn btn-sm" data-action="reponer" data-id="${p.id}" aria-label="Reponer ${esc(p.nombre)}">Reponer</button></div>` : ''}
     </div>`;
   }).join('');
 
@@ -2047,7 +2083,7 @@ function tabDashboard(esAdmin){
       <div class="card-body">${barras || vacio('package','Sin productos activos','Crea tu primer producto para ver el inventario.')}</div>
     </section>
     <section class="card">
-      <div class="card-head"><div><h3>Requiere atención</h3><p class="card-sub">Productos en o por debajo del mínimo</p></div>${m.stockBajo.length > 6 ? `<button class="btn btn-ghost btn-sm" data-action="ir-tab" data-id="productos">Ver ${m.stockBajo.length}</button>` : ''}</div>
+      <div class="card-head"><div><h3>Requiere atención</h3><p class="card-sub">Productos en o por debajo del mínimo</p></div>${esAdmin && m.stockBajo.length > 1 ? `<button class="btn btn-sm" data-action="abrir-reponer">${ic('arrowIn','ic-sm')}Reponer varios</button>` : ''}${m.stockBajo.length > 6 ? `<button class="btn btn-ghost btn-sm" data-action="ir-tab" data-id="productos">Ver ${m.stockBajo.length}</button>` : ''}</div>
       <div class="card-body">${listaAtencion ? `<div class="list">${listaAtencion}</div>` : vacio('checkCircle','Todo en orden','Ningún producto está por debajo de su mínimo.')}</div>
     </section>
   </div>
@@ -2180,9 +2216,12 @@ function tabProductos(mostrarCostos, mostrarAcciones){
     .concat(state.categorias.map(c => ({ id:c.id, nombre:c.nombre, n: state.productos.filter(p=>p.categoria_id===c.id).length })))
     .map(c => `<button class="chip${(f.categoria||'')===c.id ? ' on' : ''}" data-action="filtro-categoria" data-id="${esc(c.id)}" aria-pressed="${(f.categoria||'')===c.id}">${esc(c.nombre)} <span class="n">${c.n}</span></button>`).join('');
 
-  const acciones = mostrarAcciones ? `
+  const acciones = `
+    <button class="btn" data-action="abrir-exportar" title="Descargar inventario en PDF o Excel">${ic('download')}Descargar inventario</button>
+    ${mostrarAcciones ? `
+    <button class="btn" data-action="abrir-reponer">${ic('arrowIn')}Reponer</button>
     <button class="btn" data-action="abrir-categorias">${ic('layers')}Categorías</button>
-    <button class="btn btn-primary" data-action="nuevo-producto">${ic('plus')}Nuevo producto</button>` : '';
+    <button class="btn btn-primary" data-action="nuevo-producto">${ic('plus')}Nuevo producto</button>` : ''}`;
   const titulo = state.modo === 'vendedor' ? 'Consultar stock' : 'Productos';
   const desc = `${fmtNum(state.productos.length)} referencias · ${fmtNum(unidades)} unidades${mostrarCostos ? ` · ${fmtMoney(valor)} a costo` : ''}`;
 
@@ -2226,7 +2265,7 @@ function filaProducto(p, mostrarCostos, mostrarAcciones){
       ${imagenProducto(p, 'thumb')}
       <div style="min-width:0;flex:1;">
         <div class="p-name">${esc(p.nombre)}</div>
-        <div class="p-sub">${esc(p.sku || 'Sin SKU')}${p.estado!=='activo' ? ' · Inactivo' : ''}</div>
+        <div class="p-sub">${esc(p.sku || 'Sin SKU')}${p.estado!=='activo' ? ' · Inactivo' : ''}${Number(p.garantia_dias) > 0 ? ' · garantía ' + esc(textoGarantia(p.garantia_dias)) : ''}</div>
         <div class="p-inline">
           <span class="pr">${fmtMoney(p.precio_venta)}</span>
           <span class="pill ${est==='out' ? 'pill-danger' : est==='low' ? 'pill-warn' : 'pill-muted'}">${etiquetaStock(p)}${est==='low' ? ' · bajo' : ''}</span>
@@ -2292,11 +2331,12 @@ function imagenProducto(p, clase){
 function filtrarTarjetas(contenedorId, texto){
   const cont = document.getElementById(contenedorId);
   if(!cont) return;
-  const t = texto.trim().toLowerCase();
+  const sinTildes = (x) => String(x || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  const t = sinTildes(texto.trim());
   cont.querySelectorAll('[data-cat-block]').forEach(bloque => {
     let visibles = 0;
     bloque.querySelectorAll('[data-buscar]').forEach(fila => {
-      const ok = !t || (fila.getAttribute('data-buscar') || '').includes(t);
+      const ok = !t || sinTildes(fila.getAttribute('data-buscar')).includes(t);
       fila.style.display = ok ? '' : 'none';
       if(ok) visibles++;
     });
@@ -2375,8 +2415,8 @@ function posColumna(esAdmin){
   return `
   <section class="card" aria-label="Productos para vender">
     <div class="pos-tools">
-      <div class="input-icon">${ic('search')}<input type="search" placeholder="Buscar producto o SKU" id="buscarProductoVenta" oninput="filtrarTarjetas('listaVentaProductos', this.value)" aria-label="Buscar producto"></div>
-      <button type="button" class="btn" data-action="abrir-escaner" title="Escanear código de barras">${ic('scan')}Escanear</button>
+      <div class="input-icon">${ic('search')}<input type="search" placeholder="Buscar o escribir código" id="buscarProductoVenta" oninput="filtrarTarjetas('listaVentaProductos', this.value)" onkeydown="if(event.key==='Enter'){event.preventDefault();codigoDesdeBuscador(this);}" enterkeyhint="done" aria-label="Buscar producto o escribir su código"></div>
+      <button type="button" class="btn btn-primary" data-action="abrir-escaner" title="Escanear con la cámara">${ic('scan')}Escanear</button>
       <button type="button" class="btn" data-action="agregar-instalacion" title="Agregar servicio de instalación">${ic('wrench')}Instalación</button>
     </div>
     <div id="listaVentaProductos">
@@ -2418,7 +2458,7 @@ function carritoHtml(esAdmin){
       ${miniatura}
       <div class="cl-name">${esc(l.nombre)}</div>
       <div class="cl-total">${fmtMoney(l.cantidad*l.precio_unitario)}</div>
-      <div class="cl-unit">${fmtMoney(l.precio_unitario)} c/u</div>
+      <div class="cl-unit">${fmtMoney(l.precio_unitario)} c/u${Number(l.garantia_dias) > 0 ? ' · garantía ' + esc(textoGarantia(l.garantia_dias)) : ''}</div>
       <div class="cl-ctrl">
         <div class="qty-box">
           <button data-action="carrito-menos" data-id="${idx}" aria-label="Quitar uno de ${esc(l.nombre)}">${ic('minus','ic-sm')}</button>
@@ -2439,7 +2479,7 @@ function carritoHtml(esAdmin){
           <input type="text" id="ventaClienteNombre" value="${esc(state.ventaForm.cliente_nombre)}" placeholder="Nombre" oninput="state.ventaForm.cliente_nombre=this.value" autocomplete="off">
         </div>
         <div class="field">
-          <label for="ventaClienteTelefono">Teléfono <span class="faint">(opcional)</span></label>
+          <label for="ventaClienteTelefono">WhatsApp <span class="faint">(para enviarle la factura)</span></label>
           <input type="tel" id="ventaClienteTelefono" value="${esc(state.ventaForm.cliente_telefono)}" placeholder="300 000 0000" oninput="state.ventaForm.cliente_telefono=this.value">
         </div>
       </div>
@@ -2909,6 +2949,7 @@ function tabAccesos(){
           <div class="field"><label>Umbral de stock bajo</label><input type="number" min="0" name="umbral_stock_bajo" value="${esc(state.ajustes.umbral_stock_bajo||'5')}"></div>
           <div class="field"><label>IVA (%)</label><input type="number" min="0" name="iva_porcentaje" value="${esc(state.ajustes.iva_porcentaje||'19')}"></div>
           <div class="field" style="justify-content:flex-end;"><label class="checkbox-row" style="min-height:38px;align-items:center;"><input type="checkbox" name="iva_aplica" ${state.ajustes.iva_aplica==='true'?'checked':''}> Aplicar IVA en ventas</label></div>
+          <div class="field"><label>Indicativo para WhatsApp</label><input type="text" name="whatsapp_indicativo" inputmode="numeric" value="${esc(state.ajustes.whatsapp_indicativo||'57')}"></div>
           <div class="full"><button type="submit" class="btn btn-primary">Guardar ajustes</button></div>
         </form>
       </div>
@@ -3159,6 +3200,9 @@ function renderModal(){
   if(m.tipo === 'stock') return modalStock(m.id);
   if(m.tipo === 'categorias') return modalCategorias();
   if(m.tipo === 'escaner') return modalEscaner(m.destino);
+  if(m.tipo === 'factura') return modalFactura(m);
+  if(m.tipo === 'reponer') return modalReponer();
+  if(m.tipo === 'exportar') return modalExportar();
   return '';
 }
 
@@ -3309,7 +3353,7 @@ function modalProducto(id){
       <div class="field"><label for="campoStockProd">Stock actual</label><input type="number" min="0" step="1" name="stock_actual" id="campoStockProd" value="${p?.stock_actual??0}" inputmode="numeric"></div>
       <div class="field"><label for="campoStockMin">Stock mínimo <span class="faint">· alerta</span></label><input type="number" min="0" step="1" name="stock_minimo" id="campoStockMin" value="${p?.stock_minimo??state.ajustes.umbral_stock_bajo??5}" inputmode="numeric"></div>
       <div class="field"><label for="campoUnidad">Unidad</label><input type="text" name="unidad" id="campoUnidad" value="${esc(p?.unidad||'unidad')}"></div>
-      <div class="field"></div>
+      ${campoGarantia(p)}
       <p class="hint full" style="margin-top:-6px;">${p ? 'Si cambias el stock aquí, el ajuste queda registrado en Movimientos a tu nombre.' : 'Si el stock inicial es mayor a 0, se registra solo como entrada en Movimientos.'}</p>
 
       <p class="section-label full">Foto y notas</p>
@@ -3434,6 +3478,7 @@ async function guardarProducto(form){
     estado: fd.get('estado'),
     notas: fd.get('notas').trim() || null,
   };
+  if(state.cols.garantiaProd) datos.garantia_dias = leerGarantia(fd);
   if(!datos.nombre){ toast('El nombre es obligatorio.','error'); return; }
 
   const archivoInput = $('#campoImagenProducto');
@@ -3476,8 +3521,9 @@ async function guardarProducto(form){
       }
       toast('Producto creado.','success');
     }
-    state.modal = null;
+    state.modal = state.modal && state.modal.volverA ? { tipo: state.modal.volverA } : null;   // vuelve a "Reponer" si se editó desde ahí
     await cargarDatos();
+    if(state.modal) render();
   }catch(err){
     console.error(err);
     toast('No se pudo guardar el producto.','error');
@@ -3674,7 +3720,7 @@ function agregarAlCarrito(productoId){
   const enCarrito = existente ? existente.cantidad : 0;
   if(enCarrito + 1 > Number(p.stock_actual)){ toast('No hay suficiente stock disponible.','error'); return; }
   if(existente){ existente.cantidad += 1; }
-  else{ state.carrito.push({ producto_id:p.id, nombre:p.nombre, precio_unitario:Number(p.precio_venta), costo_unitario:Number(p.costo), cantidad:1 }); }
+  else{ state.carrito.push({ producto_id:p.id, nombre:p.nombre, precio_unitario:Number(p.precio_venta), costo_unitario:Number(p.costo), cantidad:1, garantia_dias:Number(p.garantia_dias)||0 }); }
   render();
 }
 async function agregarInstalacionCarrito(){
@@ -3704,6 +3750,13 @@ function nombreUsuarioActual(){
 }
 
 async function confirmarVenta(){
+  if(state.confirmando) return;   // evita registrar dos veces si se toca rápido
+  state.confirmando = true;
+  const btn = document.querySelector('[data-action="confirmar-venta"]'); if(btn){ btn.disabled = true; btn.textContent = 'Registrando…'; }
+  try{ await confirmarVentaBase(); }
+  finally{ state.confirmando = false; const b = document.querySelector('[data-action="confirmar-venta"]'); if(b && b.disabled){ b.disabled = false; b.textContent = 'Confirmar venta'; } }
+}
+async function confirmarVentaBase(){
   if(!state.carrito.length){ toast('El carrito está vacío.','error'); return; }
   const subtotal = state.carrito.reduce((s,l)=>s+l.cantidad*l.precio_unitario,0);
   const descuento = Number(state.ventaForm.descuento)||0;
@@ -3757,7 +3810,8 @@ async function confirmarVenta(){
       await supa.from('venta_items').insert({
         venta_id: venta.id, producto_id: linea.producto_id, producto_nombre: linea.nombre,
         cantidad: linea.cantidad, precio_unitario: linea.precio_unitario, costo_unitario: linea.costo_unitario,
-        subtotal: linea.cantidad*linea.precio_unitario
+        subtotal: linea.cantidad*linea.precio_unitario,
+        ...(state.cols.garantiaItem ? { garantia_dias: Number(linea.garantia_dias)||0 } : {})
       });
       if(!linea.producto_id) continue; // servicios como "Instalación": sin stock que ajustar
       const p = productoPorId(linea.producto_id);
@@ -3768,10 +3822,13 @@ async function confirmarVenta(){
         referencia: `Venta #${venta.numero_venta}`, venta_id: venta.id, usuario: nombreUsuarioActual()
       });
     }
-    toast(`Venta #${venta.numero_venta} registrada por ${fmtMoney(total)}.`,'success');
     state.carrito = [];
     state.ventaForm = { cliente_nombre:'', cliente_telefono:'', cliente_id:'', metodo_pago:'efectivo', descuento:0, notas:'', incluir_garantia:false };
     await cargarDatos();
+    // La factura queda lista de una vez: WhatsApp, PDF o impresión
+    state.modal = { tipo:'factura', id: venta.id, nueva:true, telefono: telCliente };
+    render();
+    prepararFacturaPDF(venta.id);
   }catch(err){
     console.error(err);
     toast('No se pudo registrar la venta.','error');
@@ -3857,7 +3914,7 @@ async function registrarAjuste(form){
    ============================================================ */
 async function guardarAjustesNegocio(form){
   const fd = new FormData(form);
-  const claves = ['nombre_empresa','moneda','margen_sugerido_global','umbral_stock_bajo','iva_porcentaje'];
+  const claves = ['nombre_empresa','moneda','margen_sugerido_global','umbral_stock_bajo','iva_porcentaje','whatsapp_indicativo'];
   try{
     for(const k of claves){
       await supa.from('ajustes').upsert({ key:k, value: String(fd.get(k)||'') });
@@ -3871,7 +3928,7 @@ async function guardarAjustesNegocio(form){
 /* ============================================================
    REPORTES / BACKUP
    ============================================================ */
-function abrirVentanaReporte(titulo, subtitulo, cuerpoHtml){
+function abrirVentanaReporte(titulo, subtitulo, cuerpoHtml, imprimir){
   const w = window.open('', '_blank');
   if(!w){ toast('El navegador bloqueó la ventana del reporte. Permite ventanas emergentes para este sitio.','error'); return; }
   w.document.write(`
@@ -3908,6 +3965,7 @@ function abrirVentanaReporte(titulo, subtitulo, cuerpoHtml){
     ${cuerpoHtml}
     </body></html>`);
   w.document.close();
+  if(imprimir) setTimeout(() => { try{ w.focus(); w.print(); }catch(e){} }, 700);
 }
 
 function generarCotizacionImprimible(){
@@ -3941,7 +3999,7 @@ function generarCotizacionImprimible(){
   abrirVentanaReporte('Cotización', `N° ${numeroCot}`, cuerpo);
 }
 
-function generarFacturaImprimible(ventaId){
+function generarFacturaImprimible(ventaId, imprimir){
   const venta = state.ventas.find(v => v.id === ventaId);
   if(!venta) return;
   const items = state.ventaItems.filter(it => it.venta_id === ventaId);
@@ -3953,7 +4011,7 @@ function generarFacturaImprimible(ventaId){
       <div style="text-align:right;"><strong>Vendedor:</strong> ${esc(venta.vendedor||'—')}<br><strong>Pago:</strong> ${esc(venta.metodo_pago||'—')}</div>
     </div>
     <table><thead><tr><th>Producto</th><th>Cant.</th><th>Precio unit.</th><th>Subtotal</th></tr></thead>
-    <tbody>${items.map(it=>`<tr><td>${esc(it.producto_nombre)}</td><td>${fmtNum(it.cantidad)}</td><td>${fmtMoney(it.precio_unitario)}</td><td>${fmtMoney(it.subtotal)}</td></tr>`).join('')}</tbody></table>
+    <tbody>${items.map(it=>{ const g = garantiaDeItem(it); return `<tr><td>${esc(it.producto_nombre)}${g ? `<br><span style="color:#6E6E77;font-size:11px;">Garantía ${esc(textoGarantia(g))} · hasta ${fmtFechaCorta(finGarantia(venta.fecha, g))}</span>` : ''}</td><td>${fmtNum(it.cantidad)}</td><td>${fmtMoney(it.precio_unitario)}</td><td>${fmtMoney(it.subtotal)}</td></tr>`; }).join('')}</tbody></table>
     <div class="kpis totals-right">
       <div class="kpi"><strong>Subtotal</strong><br>${fmtMoney(venta.subtotal)}</div>
       ${Number(venta.descuento)>0 ? `<div class="kpi"><strong>Descuento</strong><br>- ${fmtMoney(venta.descuento)}</div>` : ''}
@@ -3965,7 +4023,7 @@ function generarFacturaImprimible(ventaId){
     ${venta.incluye_garantia ? `<p class="legal"><strong>Garantía:</strong> aplica solo por defectos de fábrica o de instalación.</p>` : ''}
     <p class="legal">Factura de venta / comprobante interno. Este documento no constituye una factura electrónica ante la DIAN.</p>`;
 
-  abrirVentanaReporte('Factura de venta', `Venta N° ${venta.numero_venta} · ${fmtDateTime(venta.fecha)}`, cuerpo);
+  abrirVentanaReporte('Factura de venta', `Venta N° ${venta.numero_venta} · ${fmtDateTime(venta.fecha)}`, cuerpo, imprimir);
 }
 
 function generarReporteImprimible(){
@@ -4062,7 +4120,825 @@ async function importarBackup(file){
 /* ============================================================
    DELEGACIÓN DE EVENTOS
    ============================================================ */
-function cerrarModal(){ state.modal = null; render(); }
+function cerrarModal(){ const v = state.modal && state.modal.volverA; state.modal = v ? { tipo: v } : null; render(); }
+
+/* ============================================================
+   v5 · VENTA RÁPIDA, FACTURA AUTOMÁTICA, GARANTÍA POR PRODUCTO,
+   REPOSICIÓN EN BLOQUE, PEDIDOS A PROVEEDORES Y DESCARGA DE INVENTARIO
+   ============================================================ */
+
+/* ---------- librerías que solo se cargan cuando se necesitan (PDF y Excel) ---------- */
+const LIBRERIAS = {
+  jspdf: 'https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js',
+  autotable: 'https://cdn.jsdelivr.net/npm/jspdf-autotable@3.8.2/dist/jspdf.plugin.autotable.min.js',
+  xlsx: 'https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js',
+};
+const libsCargando = {};
+function cargarLibreria(n){
+  if(libsCargando[n]) return libsCargando[n];
+  libsCargando[n] = new Promise((ok, mal) => {
+    const s = document.createElement('script');
+    s.src = LIBRERIAS[n]; s.async = true;
+    s.onload = ok;
+    s.onerror = () => { delete libsCargando[n]; s.remove(); mal(new Error('sin-conexion')); };
+    document.head.appendChild(s);
+  });
+  return libsCargando[n];
+}
+async function libPDF(){ await cargarLibreria('jspdf'); await cargarLibreria('autotable'); return window.jspdf.jsPDF; }
+function limpiarPDF(t){
+  if(Array.isArray(t)) return t.map(limpiarPDF);
+  return typeof t === 'string' ? t.replace(/[\u2212\u2013]/g, '-').replace(/[\u202F\u2009\u200A\u2007]/g, ' ').replace(/[\u201C\u201D]/g, '"').replace(/[\u2018\u2019]/g, "'") : t;
+}
+function nuevoDocPDF(jsPDF, opciones){
+  const doc = new jsPDF(opciones);
+  const original = doc.text.bind(doc);
+  doc.text = (t, ...resto) => original(limpiarPDF(t), ...resto);
+  return doc;
+}
+async function libExcel(){ await cargarLibreria('xlsx'); return window.XLSX; }
+function avisoSinLibreria(err){
+  console.error(err);
+  toast('No se pudo preparar el archivo. Revisa tu conexión a internet e inténtalo de nuevo.', 'error');
+}
+
+/* ---------- columnas nuevas (la app sigue funcionando aunque aún no se haya corrido el SQL) ---------- */
+async function detectarColumnas(){
+  if(state.cols.revisado) return;
+  try{
+    const [a, b] = await Promise.all([
+      supa.from('productos').select('garantia_dias').limit(1),
+      supa.from('venta_items').select('garantia_dias').limit(1),
+    ]);
+    state.cols = { garantiaProd: !a.error, garantiaItem: !b.error, revisado: true };
+  }catch(e){ state.cols = { garantiaProd:false, garantiaItem:false, revisado:true }; }
+}
+
+/* ---------- fechas y textos ---------- */
+function hoyLocalISO(){ return new Date().toLocaleDateString('en-CA'); }   // AAAA-MM-DD en la hora del equipo
+function fechaLargaDe(iso){
+  const d = new Date(iso + 'T12:00:00');
+  return d.toLocaleDateString('es-CO', { day:'numeric', month:'long', year:'numeric' });
+}
+function fmtFechaCorta(d){ return new Date(d).toLocaleDateString('es-CO', { day:'2-digit', month:'2-digit', year:'numeric' }); }
+function slugArchivo(t){ return String(t||'').normalize('NFD').replace(/[̀-ͯ]/g,'').replace(/[^A-Za-z0-9]+/g,'-').replace(/^-|-$/g,''); }
+
+/* ============================================================
+   GARANTÍA POR PRODUCTO
+   ============================================================ */
+const GARANTIAS = [
+  { dias:0, texto:'Sin garantía' }, { dias:15, texto:'15 días' }, { dias:30, texto:'1 mes' },
+  { dias:90, texto:'3 meses' }, { dias:180, texto:'6 meses' }, { dias:365, texto:'1 año' }, { dias:730, texto:'2 años' },
+];
+function textoGarantia(dias){
+  dias = Number(dias)||0;
+  if(dias <= 0) return '';
+  const fija = GARANTIAS.find(g => g.dias === dias);
+  if(fija) return fija.texto;
+  if(dias % 365 === 0) return (dias/365) + ' años';
+  if(dias % 30 === 0) return (dias/30) + ' meses';
+  return dias + ' días';
+}
+function finGarantia(fecha, dias){
+  dias = Number(dias)||0;
+  const d = new Date(fecha);
+  if(dias > 0 && dias % 365 === 0) d.setFullYear(d.getFullYear() + dias/365);      // años exactos
+  else if(dias > 0 && dias % 30 === 0) d.setMonth(d.getMonth() + dias/30);          // meses exactos
+  else d.setDate(d.getDate() + dias);
+  return d;
+}
+function garantiaDeItem(it){
+  if(it.garantia_dias != null && state.cols.garantiaItem) return Number(it.garantia_dias)||0;
+  const p = it.producto_id ? productoPorId(it.producto_id) : null;
+  return p ? (Number(p.garantia_dias)||0) : 0;
+}
+function campoGarantia(p){
+  const activo = state.cols.garantiaProd;
+  const dias = Number(p?.garantia_dias)||0;
+  const esFija = GARANTIAS.some(g => g.dias === dias);
+  return `
+      <div class="field">
+        <label for="campoGarantia">Garantía <span class="faint">· sale en la factura</span></label>
+        <div class="flex gap8">
+          <select name="garantia_sel" id="campoGarantia" ${activo ? '' : 'disabled'} onchange="document.getElementById('campoGarantiaOtro').hidden = this.value !== 'otro'">
+            ${GARANTIAS.map(g => `<option value="${g.dias}" ${esFija && g.dias === dias ? 'selected' : ''}>${g.texto}</option>`).join('')}
+            <option value="otro" ${!esFija ? 'selected' : ''}>Otro (días)</option>
+          </select>
+          <input type="number" min="0" step="1" name="garantia_otro" id="campoGarantiaOtro" inputmode="numeric" placeholder="Días" value="${!esFija ? dias : ''}" ${esFija ? 'hidden' : ''} style="max-width:96px;" ${activo ? '' : 'disabled'}>
+        </div>
+        ${activo ? '' : '<p class="hint">Para activar la garantía por producto, ejecuta una vez el archivo <strong>actualizacion-v5.sql</strong> en Supabase.</p>'}
+      </div>`;
+}
+function leerGarantia(fd){
+  const sel = fd.get('garantia_sel');
+  if(sel === 'otro') return Math.max(0, Math.round(Number(fd.get('garantia_otro'))||0));
+  return Math.max(0, Number(sel)||0);
+}
+
+/* ============================================================
+   VENTA RÁPIDA: lector de códigos USB/Bluetooth y Enter en el buscador
+   ============================================================ */
+function agregarPorCodigo(codigo){
+  const p = productoPorCodigo(codigo);
+  if(!p){ pitido(false); toast(`Ningún producto activo tiene el código ${codigo}.`, 'error'); return false; }
+  if(Number(p.stock_actual) <= 0){ pitido(false); toast(`${p.nombre} está sin stock.`, 'error'); return false; }
+  const antes = enCarrito();
+  agregarAlCarrito(p.id);
+  if(enCarrito() > antes){
+    pitido(true);
+    try{ navigator.vibrate && navigator.vibrate(25); }catch(e){}
+    toast(`Agregado: ${p.nombre}`, 'success');
+  }
+  return true;
+}
+/* Enter en "Buscar producto o SKU": código exacto, o el único producto que quedó en la lista */
+function codigoDesdeBuscador(input){
+  const v = (input.value || '').trim();
+  if(!v) return;
+  let ok = false;
+  if(productoPorCodigo(v)) ok = agregarPorCodigo(v);
+  else {
+    const visibles = Array.from(document.querySelectorAll('#listaVentaProductos .pos-row'))
+      .filter(f => f.style.display !== 'none' && !f.classList.contains('agotado'));
+    if(visibles.length === 1){ const b = visibles[0].querySelector('[data-action="agregar-carrito"]'); if(b){ const pr = productoPorId(b.dataset.id); agregarAlCarrito(b.dataset.id); pitido(true); ok = true; if(pr) toast(`Agregado: ${pr.nombre}`, 'success'); } }
+    else toast(visibles.length ? 'Hay varios productos con ese texto: toca el que vas a vender.' : 'No hay productos con ese texto.', 'error');
+  }
+  if(ok){
+    const campo = document.getElementById('buscarProductoVenta');
+    if(campo){ campo.value = ''; filtrarTarjetas('listaVentaProductos', ''); campo.focus(); }
+  }
+}
+/* Los lectores de código de barras escriben muy rápido y terminan con Enter */
+let lectorBuffer = '', lectorUltima = 0;
+document.addEventListener('keydown', (e) => {
+  if(!state.autenticado || state.modal || !['ventas','venta'].includes(state.tab)) return;
+  const t = e.target;
+  if(t && (t.id === 'buscarProductoVenta' || ['INPUT','TEXTAREA','SELECT'].includes(t.tagName) || t.isContentEditable)) return;
+  const ahora = Date.now();
+  if(e.key === 'Enter'){
+    if(lectorBuffer.length >= 3 && ahora - lectorUltima < 120){ e.preventDefault(); agregarPorCodigo(lectorBuffer); }
+    lectorBuffer = '';
+    return;
+  }
+  if(e.key && e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey){
+    if(ahora - lectorUltima > 120) lectorBuffer = '';
+    lectorBuffer += e.key; lectorUltima = ahora;
+  }
+});
+
+/* ============================================================
+   FACTURA AUTOMÁTICA: WhatsApp, PDF e impresión
+   ============================================================ */
+function datosFactura(ventaId){
+  const venta = state.ventas.find(v => v.id === ventaId);
+  if(!venta) return null;
+  const items = state.ventaItems.filter(it => it.venta_id === ventaId);
+  const cliente = venta.cliente_id ? state.clientes.find(c => c.id === venta.cliente_id) : null;
+  return { venta, items, cliente };
+}
+function telefonoWhatsApp(tel){
+  let d = String(tel || '').replace(/\D/g, '');
+  if(!d) return '';
+  const ind = String(state.ajustes.whatsapp_indicativo || '57').replace(/\D/g, '') || '57';
+  if(d.length === 10 && !d.startsWith(ind)) d = ind + d;   // celular colombiano sin indicativo
+  return d;
+}
+function textoFactura(f){
+  const { venta, items } = f;
+  const empresa = state.ajustes.nombre_empresa || 'Lixus Company';
+  const lineas = items.map(it => {
+    const g = garantiaDeItem(it);
+    return `• ${fmtNum(it.cantidad)} × ${it.producto_nombre} — ${fmtMoney(it.subtotal)}` +
+      (g ? `\n   Garantía ${textoGarantia(g)} (hasta ${fmtFechaCorta(finGarantia(venta.fecha, g))})` : '');
+  });
+  const conGarantia = venta.incluye_garantia || items.some(it => garantiaDeItem(it) > 0);
+  return [
+    `*${empresa}*`,
+    `Factura de venta N° ${venta.numero_venta} · ${fmtDateTime(venta.fecha)}`,
+    venta.cliente_nombre ? `Cliente: ${venta.cliente_nombre}` : null,
+    '',
+    ...lineas,
+    '',
+    Number(venta.descuento) > 0 ? `Descuento: − ${fmtMoney(venta.descuento)}` : null,
+    Number(venta.impuestos) > 0 ? `IVA: ${fmtMoney(venta.impuestos)}` : null,
+    `*Total: ${fmtMoney(venta.total)}*`,
+    `Pago: ${venta.metodo_pago || '—'}`,
+    conGarantia ? '' : null,
+    conGarantia ? 'La garantía aplica solo por defectos de fábrica o de instalación. Guarda este mensaje como soporte.' : null,
+    '',
+    '¡Gracias por tu compra!',
+  ].filter(l => l !== null).join('\n').replace(/\n{3,}/g, '\n\n');
+}
+
+/* Logo en oscuro para documentos de fondo blanco */
+let logoDoc = null;
+function logoParaDocumento(){
+  if(logoDoc) return logoDoc;
+  logoDoc = new Promise(res => {
+    const im = new Image();
+    im.onload = () => {
+      const c = document.createElement('canvas'); c.width = im.naturalWidth; c.height = im.naturalHeight;
+      const x = c.getContext('2d'); x.drawImage(im, 0, 0);
+      try{
+        const d = x.getImageData(0, 0, c.width, c.height);
+        for(let i = 0; i < d.data.length; i += 4){ d.data[i] = 255 - d.data[i]; d.data[i+1] = 255 - d.data[i+1]; d.data[i+2] = 255 - d.data[i+2]; }
+        x.putImageData(d, 0, 0);
+      }catch(e){}
+      res({ url: c.toDataURL('image/png'), w: c.width, h: c.height });
+    };
+    im.onerror = () => res(null);
+    im.src = LOGO_DATA_URI;
+  });
+  return logoDoc;
+}
+const TINTA = [18,18,20], GRIS = [110,110,119], LINEA = [221,221,216], FONDO = [244,244,242];
+/* encabezados y totales alineados como sus columnas */
+const alinearComo = (mapa) => (d) => { const c = mapa[d.column.index]; if(c && c.halign && !(d.cell.raw && d.cell.raw.colSpan)) d.cell.styles.halign = c.halign; };
+
+async function encabezadoPDF(doc, titulo, lineas){
+  const W = doc.internal.pageSize.getWidth(), M = 14;
+  const logo = await logoParaDocumento();
+  let x = M;
+  if(logo){ const h = 15, w = h * logo.w / logo.h; doc.addImage(logo.url, 'PNG', M, 12, w, h); x = M + w + 5; }
+  doc.setTextColor(...TINTA); doc.setFont('helvetica','bold'); doc.setFontSize(16);
+  doc.text(titulo, x, 18);
+  doc.setFont('helvetica','normal'); doc.setFontSize(8.5); doc.setTextColor(...GRIS);
+  (lineas || []).forEach((l, i) => doc.text(l, x, 23.5 + i * 4.2));
+  const y = Math.max(31, 23.5 + (lineas||[]).length * 4.2 + 2);
+  doc.setDrawColor(...TINTA); doc.setLineWidth(.4); doc.line(M, y, W - M, y);
+  return y + 6;
+}
+function piePaginas(doc, texto){
+  const n = doc.getNumberOfPages(), W = doc.internal.pageSize.getWidth(), H = doc.internal.pageSize.getHeight();
+  for(let i = 1; i <= n; i++){
+    doc.setPage(i); doc.setFont('helvetica','normal'); doc.setFontSize(7.5); doc.setTextColor(...GRIS);
+    doc.text(texto, 14, H - 8);
+    doc.text(`Página ${i} de ${n}`, W - 14, H - 8, { align:'right' });
+  }
+}
+
+async function crearFacturaPDF(ventaId){
+  const f = datosFactura(ventaId);
+  if(!f) throw new Error('venta-no-encontrada');
+  const { venta, items, cliente } = f;
+  const jsPDF = await libPDF();
+  const doc = nuevoDocPDF(jsPDF, { unit:'mm', format:'a5' });
+  const W = doc.internal.pageSize.getWidth(), M = 14;
+  const empresa = state.ajustes.nombre_empresa || 'Lixus Company';
+  let y = await encabezadoPDF(doc, 'Factura de venta', [`${empresa} · N° ${venta.numero_venta}`, fmtDateTime(venta.fecha)]);
+
+  doc.setFontSize(8.5); doc.setTextColor(...GRIS); doc.setFont('helvetica','normal');
+  doc.text('CLIENTE', M, y); doc.text('VENDEDOR · PAGO', W - M, y, { align:'right' });
+  doc.setTextColor(...TINTA); doc.setFontSize(10);
+  const tel = cliente && cliente.telefono ? cliente.telefono : '';
+  doc.text(venta.cliente_nombre || (cliente ? cliente.nombre : 'Consumidor final'), M, y + 5);
+  if(tel){ doc.setFontSize(8.5); doc.setTextColor(...GRIS); doc.text(tel, M, y + 9.5); doc.setFontSize(10); doc.setTextColor(...TINTA); }
+  doc.text(`${venta.vendedor || '—'} · ${venta.metodo_pago || '—'}`, W - M, y + 5, { align:'right' });
+  y += tel ? 15 : 11;
+
+  const COL_FACTURA = { 1:{ halign:'center', cellWidth:12 }, 2:{ halign:'right', cellWidth:24 }, 3:{ halign:'right', cellWidth:26 } };
+  doc.autoTable({
+    startY: y, margin: { left:M, right:M },
+    head: [['Producto', 'Cant.', 'Precio', 'Subtotal']],
+    body: items.map(it => {
+      const g = garantiaDeItem(it);
+      const nombre = it.producto_nombre + (g ? `\nGarantía ${textoGarantia(g)} · hasta ${fmtFechaCorta(finGarantia(venta.fecha, g))}` : '');
+      return [nombre, fmtNum(it.cantidad), fmtMoney(it.precio_unitario), fmtMoney(it.subtotal)];
+    }),
+    theme: 'plain',
+    styles: { font:'helvetica', fontSize:9, textColor:TINTA, cellPadding:{ top:2.4, bottom:2.4, left:1.5, right:1.5 }, lineColor:LINEA, lineWidth:{ bottom:.2 } },
+    headStyles: { fontSize:7.5, textColor:GRIS, fontStyle:'bold', lineColor:TINTA, lineWidth:{ bottom:.3 } },
+    columnStyles: COL_FACTURA, didParseCell: alinearComo(COL_FACTURA),
+  });
+  y = doc.lastAutoTable.finalY + 5;
+
+  const fila = (et, val, fuerte) => {
+    doc.setFont('helvetica', fuerte ? 'bold' : 'normal'); doc.setFontSize(fuerte ? 12 : 9);
+    doc.setTextColor(...(fuerte ? TINTA : GRIS)); doc.text(et, W - M - 48, y);
+    doc.setTextColor(...TINTA); doc.text(val, W - M, y, { align:'right' }); y += fuerte ? 7 : 5;
+  };
+  fila('Subtotal', fmtMoney(venta.subtotal));
+  if(Number(venta.descuento) > 0) fila('Descuento', '- ' + fmtMoney(venta.descuento));
+  if(Number(venta.impuestos) > 0) fila('IVA', fmtMoney(venta.impuestos));
+  doc.setDrawColor(...TINTA); doc.setLineWidth(.3); doc.line(W - M - 48, y - 2.5, W - M, y - 2.5); y += 2;
+  fila('Total', fmtMoney(venta.total), true);
+
+  const notas = [];
+  if(venta.estado === 'anulada') notas.push('VENTA ANULADA.');
+  if(itemsIncluyenCategoria(items, 'Cámaras')) notas.push('Nota: el servicio técnico se cobra por aparte.');
+  if(venta.incluye_garantia || items.some(it => garantiaDeItem(it) > 0)) notas.push('Garantía: aplica solo por defectos de fábrica o de instalación. Presenta esta factura para hacerla válida.');
+  notas.push('Comprobante interno de venta. No constituye factura electrónica ante la DIAN.');
+  y += 3; doc.setFont('helvetica','normal'); doc.setFontSize(7.8); doc.setTextColor(...GRIS);
+  notas.forEach(n => { const t = doc.splitTextToSize(n, W - 2*M); if(y + t.length*3.6 > doc.internal.pageSize.getHeight() - 14){ doc.addPage(); y = 18; } doc.text(t, M, y); y += t.length * 3.6 + 1.2; });
+  doc.setFont('helvetica','bold'); doc.setFontSize(9.5); doc.setTextColor(...TINTA);
+  if(y + 8 > doc.internal.pageSize.getHeight() - 12){ doc.addPage(); y = 18; }
+  doc.text('¡Gracias por tu compra!', M, y + 4);
+  piePaginas(doc, `${empresa} · Factura N° ${venta.numero_venta}`);
+  const nombre = `Factura-${venta.numero_venta}-${slugArchivo(empresa)}.pdf`;
+  return { blob: doc.output('blob'), nombre };
+}
+
+/* La factura se prepara apenas se abre la ventana, para que compartirla sea inmediato */
+async function prepararFacturaPDF(ventaId){
+  state.facturaPDF = { ventaId, listo:false };
+  pintarEstadoFactura('Preparando la factura en PDF…');
+  try{
+    const r = await crearFacturaPDF(ventaId);
+    if(state.facturaPDF && state.facturaPDF.ventaId === ventaId){ state.facturaPDF = Object.assign({ ventaId, listo:true }, r); pintarEstadoFactura('Factura en PDF lista.'); }
+  }catch(err){
+    console.error(err);
+    if(state.facturaPDF && state.facturaPDF.ventaId === ventaId) state.facturaPDF = { ventaId, listo:false, error:true };
+    pintarEstadoFactura('No se pudo crear el PDF (revisa la conexión). Puedes enviarla por WhatsApp como texto o imprimirla.');
+  }
+}
+function pintarEstadoFactura(t){ const el = document.getElementById('estadoFactura'); if(el) el.textContent = t; }
+function puedeCompartirArchivos(){
+  try{ return !!(navigator.canShare && navigator.canShare({ files:[ new File(['x'], 'x.pdf', { type:'application/pdf' }) ] })); }catch(e){ return false; }
+}
+async function pdfFacturaListo(ventaId){
+  if(state.facturaPDF && state.facturaPDF.ventaId === ventaId && state.facturaPDF.listo) return state.facturaPDF;
+  const r = await crearFacturaPDF(ventaId);
+  state.facturaPDF = Object.assign({ ventaId, listo:true }, r);
+  return state.facturaPDF;
+}
+function descargarBlob(blob, nombre){
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a'); a.href = url; a.download = nombre; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 4000);
+}
+
+async function facturaWhatsApp(ventaId){
+  const f = datosFactura(ventaId); if(!f) return;
+  const campo = document.getElementById('facturaTelefono');
+  const tel = telefonoWhatsApp(campo ? campo.value : '');
+  // si el cliente quedó sin teléfono, se le guarda para la próxima compra
+  if(tel && f.cliente && !f.cliente.telefono && campo){
+    supa.from('clientes').update({ telefono: campo.value.trim() }).eq('id', f.cliente.id).then(() => {}, () => {});
+  }
+  const url = `https://wa.me/${tel}?text=${encodeURIComponent(textoFactura(f))}`;
+  window.open(url, '_blank', 'noopener');
+}
+async function facturaCompartir(ventaId){
+  const listo = state.facturaPDF && state.facturaPDF.ventaId === ventaId && state.facturaPDF.listo;
+  if(!listo){
+    toast('La factura en PDF se está preparando. Toca Enviar PDF otra vez en un momento.', 'error');
+    if(!state.facturaPDF || state.facturaPDF.ventaId !== ventaId || state.facturaPDF.error) prepararFacturaPDF(ventaId);
+    return;
+  }
+  try{
+    const r = state.facturaPDF;
+    const file = new File([r.blob], r.nombre, { type:'application/pdf' });
+    await navigator.share({ files:[file], title:'Factura de venta', text:'Te comparto la factura de tu compra.' });
+  }catch(err){
+    if(err && err.name === 'AbortError') return;
+    if(err && err.message === 'sin-conexion') return avisoSinLibreria(err);
+    console.error(err); toast('No se pudo compartir. Descarga el PDF y envíalo por WhatsApp.', 'error');
+  }
+}
+async function facturaDescargar(ventaId){
+  try{ const r = await pdfFacturaListo(ventaId); descargarBlob(r.blob, r.nombre); }
+  catch(err){ avisoSinLibreria(err); }
+}
+function facturaImprimir(ventaId){
+  generarFacturaImprimible(ventaId, true);
+}
+
+function modalFactura(m){
+  const f = datosFactura(m.id);
+  if(!f) return marcoModal('Factura', '', `<div class="modal-body">${vacio('receipt','No se encontró la venta','Puede que aún se esté actualizando. Intenta de nuevo en un momento.')}</div>`);
+  const { venta, items, cliente } = f;
+  const tel = m.telefono || (cliente && cliente.telefono) || '';
+  const compartir = puedeCompartirArchivos();
+  const lista = items.map(it => {
+    const g = garantiaDeItem(it);
+    return `
+      <div class="li">
+        <div class="li-main">
+          <div class="li-title">${fmtNum(it.cantidad)} × ${esc(it.producto_nombre)}</div>
+          ${g ? `<div class="li-sub">Garantía ${esc(textoGarantia(g))} · hasta ${fmtFechaCorta(finGarantia(venta.fecha, g))}</div>` : ''}
+        </div>
+        <div class="li-end">${fmtMoney(it.subtotal)}</div>
+      </div>`;
+  }).join('');
+  const cuerpo = `
+    <div class="modal-body">
+      <div class="fx-total">
+        <div><span class="fx-l">Total</span><strong>${fmtMoney(venta.total)}</strong></div>
+        <div class="fx-meta"><span class="fx-pago">${esc(venta.metodo_pago || '—')}</span><br>${esc(venta.cliente_nombre || (cliente ? cliente.nombre : 'Consumidor final'))}</div>
+      </div>
+      <div class="list fx-items">${lista}</div>
+      <div class="field mt16">
+        <label for="facturaTelefono">WhatsApp del cliente</label>
+        <input type="tel" id="facturaTelefono" inputmode="tel" placeholder="300 000 0000" value="${esc(tel)}" autocomplete="off">
+      </div>
+      <div class="fx-acciones">
+        <button type="button" class="btn btn-lg btn-wa" data-action="factura-whatsapp" data-id="${venta.id}">${ic('message')}WhatsApp</button>
+        ${compartir ? `<button type="button" class="btn btn-lg" data-action="factura-compartir" data-id="${venta.id}">${ic('file')}Enviar PDF</button>` : ''}
+        <button type="button" class="btn btn-lg" data-action="factura-pdf" data-id="${venta.id}">${ic('download')}Descargar PDF</button>
+        <button type="button" class="btn btn-lg" data-action="factura-imprimir" data-id="${venta.id}">${ic('printer')}Imprimir</button>
+      </div>
+      <p class="hint" id="estadoFactura" aria-live="polite">${state.facturaPDF && state.facturaPDF.ventaId === venta.id && state.facturaPDF.listo ? 'Factura en PDF lista.' : 'Preparando la factura en PDF…'}</p>
+      ${compartir ? '<p class="hint">WhatsApp abre el chat del cliente con la factura escrita. Con Enviar PDF eliges ese chat para mandarle el archivo.</p>' : ''}
+      ${m.nueva ? `<button type="button" class="btn btn-primary btn-lg btn-full mt16" data-action="nueva-venta-lista">${ic('plus')}Nueva venta</button>` : ''}
+    </div>`;
+  return marcoModal(m.nueva ? `Venta #${venta.numero_venta} registrada` : `Factura · venta #${venta.numero_venta}`, fmtDateTime(venta.fecha), cuerpo);
+}
+
+/* ============================================================
+   REPOSICIÓN: varios productos a la vez y pedido a proveedores
+   ============================================================ */
+function sugeridoReponer(p){ return Math.max(1, stockBajoUmbral(p) * 2 - (Number(p.stock_actual)||0)); }
+function productosParaReponer(){
+  const bajos = state.productos.filter(p => p.estado === 'activo' && estadoStock(p) !== 'ok');
+  const extra = state.reponerExtra.map(productoPorId).filter(p => p && !bajos.includes(p));
+  return bajos.concat(extra);
+}
+function cantidadReponer(p){
+  const v = state.reponerCant[p.id];
+  return v === undefined ? sugeridoReponer(p) : v;
+}
+function gruposPorProveedor(lista){
+  const grupos = [];
+  state.proveedores.forEach(pr => { const ps = lista.filter(p => p.proveedor_id === pr.id); if(ps.length) grupos.push({ proveedor: pr, productos: ps }); });
+  const sueltos = lista.filter(p => !p.proveedor_id || !state.proveedores.some(pr => pr.id === p.proveedor_id));
+  if(sueltos.length) grupos.push({ proveedor: null, productos: sueltos });
+  return grupos;
+}
+function abrirReponer(){
+  state.reponerCant = {}; state.reponerExtra = []; state.reponerModo = state.reponerModo || 'llegada';
+  state.modal = { tipo:'reponer' }; render();
+}
+function agregarAReponer(id){
+  if(!id) return;
+  if(!state.reponerExtra.includes(id)) state.reponerExtra.push(id);
+  render();
+}
+function modalReponer(){
+  const lista = productosParaReponer();
+  const modo = state.reponerModo;
+  const grupos = gruposPorProveedor(lista);
+  const otros = state.productos.filter(p => p.estado === 'activo' && !lista.includes(p)).sort((a,b) => (a.nombre||'').localeCompare(b.nombre||''));
+  const bloques = grupos.map(g => {
+    const pr = g.proveedor;
+    const wa = modo === 'pedido' && pr && telefonoWhatsApp(pr.telefono);
+    return `
+    <div class="rp-grupo full">
+      <div class="rp-head">
+        <div><strong>${esc(pr ? pr.nombre : 'Sin proveedor')}</strong><span class="faint"> · ${g.productos.length} producto${g.productos.length === 1 ? '' : 's'}</span></div>
+        ${modo === 'pedido' && pr ? (wa
+          ? `<button type="button" class="btn btn-sm btn-wa" data-action="pedido-whatsapp" data-id="${pr.id}">${ic('message','ic-sm')}Pedir por WhatsApp</button>`
+          : `<span class="faint small">Sin teléfono registrado</span>`) : ''}
+      </div>
+      ${g.productos.map(p => {
+        const est = estadoStock(p);
+        return `
+        <div class="rp-row">
+          ${imagenProducto(p, 'thumb')}
+          <div class="rp-main">
+            <div class="li-title">${esc(p.nombre)}</div>
+            <div class="li-sub"><span class="pill ${est==='out' ? 'pill-danger' : est==='low' ? 'pill-warn' : 'pill-muted'}">${est==='out' ? 'Agotado' : est==='low' ? 'Bajo' : 'OK'}</span> ${fmtNum(p.stock_actual)} de mín. ${fmtNum(stockBajoUmbral(p))}</div>
+          </div>
+          <div class="rp-cant">
+            <input type="number" min="0" step="1" inputmode="numeric" aria-label="Cantidad de ${esc(p.nombre)}" name="q_${p.id}" value="${cantidadReponer(p)}" oninput="state.reponerCant['${p.id}'] = Math.max(0, Number(this.value)||0)">
+            <span class="faint small">sug. ${sugeridoReponer(p)}</span>
+          </div>
+          <button type="button" class="btn btn-icon btn-sm" data-action="editar-desde-reponer" data-id="${p.id}" title="Editar producto" aria-label="Editar ${esc(p.nombre)}">${ic('pencil','ic-sm')}</button>
+        </div>`;
+      }).join('')}
+    </div>`;
+  }).join('');
+  const total = lista.reduce((s,p) => s + cantidadReponer(p), 0);
+  const cuerpo = `
+    <form id="formReponer" class="form-grid">
+      <div class="seg full" role="radiogroup" aria-label="Qué quieres hacer">
+        <button type="button" role="radio" aria-checked="${modo==='llegada'}" class="${modo==='llegada' ? 'on' : ''}" data-action="reponer-modo" data-id="llegada">${ic('arrowIn','ic-sm')}Llegó mercancía</button>
+        <button type="button" role="radio" aria-checked="${modo==='pedido'}" class="${modo==='pedido' ? 'on' : ''}" data-action="reponer-modo" data-id="pedido">${ic('truck','ic-sm')}Pedir al proveedor</button>
+      </div>
+      <p class="hint full" style="margin-top:-4px;">${modo === 'llegada'
+        ? 'Escribe cuántas unidades llegaron de cada producto y guarda todo junto. Deja en 0 lo que no llegó.'
+        : 'Ajusta las cantidades y manda el pedido a cada proveedor por WhatsApp, o descárgalo en PDF.'}</p>
+      ${bloques || `<div class="full">${vacio('checkCircle','Nada por reponer','Ningún producto está por debajo de su mínimo. Puedes agregar uno abajo.')}</div>`}
+      <div class="field full">
+        <label for="agregarOtroReponer">Agregar otro producto</label>
+        <select id="agregarOtroReponer" onchange="agregarAReponer(this.value)">
+          <option value="">Elegir producto…</option>
+          ${otros.map(p => `<option value="${p.id}">${esc(p.nombre)} · stock ${fmtNum(p.stock_actual)}</option>`).join('')}
+        </select>
+      </div>
+      ${modo === 'llegada' ? `<div class="field full"><label for="reponerReferencia">Referencia <span class="faint">· opcional</span></label><input type="text" id="reponerReferencia" name="referencia" placeholder="N° de factura del proveedor"></div>` : ''}
+      <div class="modal-actions full">
+        <button type="button" class="btn btn-ghost" data-action="cerrar-modal">Cancelar</button>
+        ${modo === 'llegada'
+          ? `<button type="submit" class="btn btn-primary">${ic('check')}Registrar llegada${total ? ` · ${fmtNum(total)} u` : ''}</button>`
+          : `<button type="button" class="btn btn-primary" data-action="pedido-pdf">${ic('download')}Descargar pedido PDF</button>`}
+      </div>
+    </form>`;
+  return marcoModal('Reponer productos', `${lista.length} producto${lista.length === 1 ? '' : 's'} por debajo del mínimo o agregados`, cuerpo, true);
+}
+
+async function registrarReposicion(form){
+  if(!puedeGestionarProductos()){ toast('Solo el administrador puede registrar movimientos.','error'); return; }
+  const referencia = (form.querySelector('[name="referencia"]')?.value || '').trim() || null;
+  const lineas = productosParaReponer().map(p => ({ p, q: Number(form.querySelector(`[name="q_${p.id}"]`)?.value) || 0 })).filter(l => l.q > 0);
+  if(!lineas.length){ toast('Escribe la cantidad que llegó de al menos un producto.','error'); return; }
+  const boton = form.querySelector('[type="submit"]'); if(boton){ boton.disabled = true; boton.textContent = 'Guardando…'; }
+  let hechas = 0;
+  try{
+    for(const { p, q } of lineas){
+      const nuevo = Number(p.stock_actual) + q;
+      const { error } = await supa.from('productos').update({ stock_actual: nuevo }).eq('id', p.id);
+      if(error) throw error;
+      await supa.from('movimientos_inventario').insert({
+        producto_id: p.id, tipo:'entrada', cantidad:q, stock_resultante:nuevo,
+        motivo:'Reposición', referencia, proveedor_id: p.proveedor_id || null, usuario: nombreUsuarioActual()
+      });
+      hechas++;
+    }
+    toast(`Entrada registrada para ${hechas} producto${hechas === 1 ? '' : 's'}.`, 'success');
+    state.modal = null; state.reponerCant = {}; state.reponerExtra = [];
+    await cargarDatos();
+  }catch(err){
+    console.error(err);
+    toast(hechas ? `Se guardaron ${hechas} de ${lineas.length}. Revisa la conexión y vuelve a intentar con los que faltan.` : 'No se pudo registrar la entrada.', 'error');
+    if(boton){ boton.disabled = false; boton.textContent = 'Registrar llegada'; }
+    await cargarDatos(); if(state.modal) render();
+  }
+}
+
+function lineasPedido(){
+  return productosParaReponer().map(p => ({ p, q: cantidadReponer(p) })).filter(l => l.q > 0);
+}
+function pedidoWhatsApp(proveedorId){
+  const pr = state.proveedores.find(x => x.id === proveedorId);
+  if(!pr) return;
+  const lineas = lineasPedido().filter(l => l.p.proveedor_id === proveedorId);
+  if(!lineas.length){ toast('No hay cantidades para este proveedor.','error'); return; }
+  const empresa = state.ajustes.nombre_empresa || 'Lixus Company';
+  const texto = [
+    `Hola${pr.contacto ? ' ' + pr.contacto.split(' ')[0] : ''}, te escribo de ${empresa}. Quiero hacer este pedido:`,
+    '',
+    ...lineas.map(l => `• ${fmtNum(l.q)} × ${l.p.nombre}${l.p.sku ? ` (${l.p.sku})` : ''}`),
+    '',
+    '¿Me confirmas disponibilidad, precio y fecha de entrega? Gracias.',
+  ].join('\n');
+  window.open(`https://wa.me/${telefonoWhatsApp(pr.telefono)}?text=${encodeURIComponent(texto)}`, '_blank', 'noopener');
+}
+async function pedidoPDF(){
+  const lineas = lineasPedido();
+  if(!lineas.length){ toast('Escribe al menos una cantidad para el pedido.','error'); return; }
+  let jsPDF; try{ jsPDF = await libPDF(); }catch(err){ return avisoSinLibreria(err); }
+  const doc = nuevoDocPDF(jsPDF, { unit:'mm', format:'a4' });
+  const empresa = state.ajustes.nombre_empresa || 'Lixus Company';
+  let y = await encabezadoPDF(doc, 'Pedido a proveedores', [`${empresa} · ${fechaLargaDe(hoyLocalISO())}`, `Preparado por ${nombreUsuarioActual()}`]);
+  let totalGeneral = 0;
+  const COL_PEDIDO = { 1:{ cellWidth:30 }, 2:{ halign:'center', cellWidth:20 }, 3:{ halign:'right', cellWidth:30 }, 4:{ halign:'right', cellWidth:36 } };
+  gruposPorProveedor(lineas.map(l => l.p)).forEach(g => {
+    const pr = g.proveedor;
+    const filas = g.productos.map(p => { const q = cantidadReponer(p), sub = q * Number(p.costo||0); totalGeneral += sub; return [p.nombre, p.sku || '—', fmtNum(q), fmtMoney(p.costo), fmtMoney(sub)]; });
+    const total = g.productos.reduce((s,p) => s + cantidadReponer(p) * Number(p.costo||0), 0);
+    if(y > doc.internal.pageSize.getHeight() - 40){ doc.addPage(); y = 18; }
+    doc.setFont('helvetica','bold'); doc.setFontSize(11); doc.setTextColor(...TINTA);
+    doc.text(pr ? pr.nombre : 'Sin proveedor', 14, y);
+    doc.setFont('helvetica','normal'); doc.setFontSize(8.5); doc.setTextColor(...GRIS);
+    const contacto = pr ? [pr.contacto, pr.telefono, pr.email].filter(Boolean).join(' · ') : '';
+    if(contacto) doc.text(contacto, 14, y + 4.5);
+    doc.autoTable({
+      startY: y + (contacto ? 7 : 3), margin:{ left:14, right:14 },
+      head: [['Producto','SKU','Cantidad','Último costo','Subtotal estimado']],
+      body: filas, foot: [['', '', '', 'Total', fmtMoney(total)]],
+      theme:'plain',
+      styles:{ font:'helvetica', fontSize:9, textColor:TINTA, cellPadding:2.2, lineColor:LINEA, lineWidth:{ bottom:.2 } },
+      headStyles:{ fontSize:7.5, textColor:GRIS, fontStyle:'bold', lineColor:TINTA, lineWidth:{ bottom:.3 } },
+      footStyles:{ fontStyle:'bold', textColor:TINTA },
+      columnStyles: COL_PEDIDO, didParseCell: alinearComo(COL_PEDIDO),
+    });
+    y = doc.lastAutoTable.finalY + 10;
+  });
+  doc.setFont('helvetica','bold'); doc.setFontSize(11); doc.setTextColor(...TINTA);
+  doc.text(`Total estimado del pedido: ${fmtMoney(totalGeneral)}`, 14, Math.min(y, doc.internal.pageSize.getHeight() - 16));
+  piePaginas(doc, `${empresa} · Pedido a proveedores · valores con el último costo registrado`);
+  doc.save(`Pedido-proveedores-${hoyLocalISO()}.pdf`);
+}
+
+/* ============================================================
+   DESCARGAR INVENTARIO A LA FECHA (PDF con o sin fotos, y Excel)
+   ============================================================ */
+function puedeVerCostos(){ return state.modo !== 'vendedor'; }
+function modalExportar(){
+  const hoy = hoyLocalISO();
+  const costos = puedeVerCostos();
+  const cuerpo = `
+    <form id="formExportar" class="form-grid" onsubmit="return false;">
+      <div class="field full">
+        <label for="exportFecha">Inventario al</label>
+        <input type="date" id="exportFecha" name="fecha" value="${hoy}" max="${hoy}">
+        <p class="hint">Si eliges una fecha anterior, la app calcula el stock de ese día con los movimientos registrados.</p>
+      </div>
+      <label class="checkbox-row full"><input type="checkbox" name="fotos" checked> <span><strong>Incluir fotos</strong> · solo en el PDF; tarda un poco más</span></label>
+      ${costos ? `<label class="checkbox-row full"><input type="checkbox" name="costos" checked> <span><strong>Incluir costos y valor del inventario</strong> · desmárcalo si vas a compartir el archivo</span></label>` : ''}
+      <label class="checkbox-row full"><input type="checkbox" name="sin_stock" checked> <span>Incluir productos sin unidades</span></label>
+      <label class="checkbox-row full"><input type="checkbox" name="inactivos"> <span>Incluir productos inactivos</span></label>
+      <p class="hint full" id="estadoExportar" aria-live="polite"></p>
+      <div class="modal-actions full">
+        <button type="button" class="btn" data-action="exportar-excel">${ic('download')}Excel</button>
+        <button type="button" class="btn btn-primary" data-action="exportar-pdf">${ic('download')}PDF</button>
+      </div>
+    </form>`;
+  return marcoModal('Descargar inventario', 'PDF para imprimir o enviar, Excel para trabajar los números', cuerpo);
+}
+function opcionesExportar(){
+  const f = document.getElementById('formExportar');
+  const v = (n) => f.querySelector(`[name="${n}"]`);
+  return {
+    fecha: (v('fecha').value || hoyLocalISO()) > hoyLocalISO() ? hoyLocalISO() : (v('fecha').value || hoyLocalISO()),
+    fotos: !!v('fotos')?.checked,
+    costos: puedeVerCostos() && !!v('costos')?.checked,
+    sinStock: !!v('sin_stock')?.checked,
+    inactivos: !!v('inactivos')?.checked,
+  };
+}
+function estadoExportar(t){ const el = document.getElementById('estadoExportar'); if(el) el.textContent = t; }
+
+/* Stock de cada producto al final del día elegido: stock actual menos los movimientos posteriores */
+async function inventarioALaFecha(op){
+  const esHoy = op.fecha >= hoyLocalISO();
+  const fin = new Date(op.fecha + 'T23:59:59.999');
+  const delta = {};
+  if(!esHoy){
+    let desde = 0;
+    for(;;){
+      const { data, error } = await supa.from('movimientos_inventario').select('producto_id,cantidad,created_at')
+        .gt('created_at', fin.toISOString()).order('created_at', { ascending:true }).range(desde, desde + 999);
+      if(error) throw error;
+      (data || []).forEach(m => { delta[m.producto_id] = (delta[m.producto_id] || 0) + (Number(m.cantidad) || 0); });
+      if(!data || data.length < 1000) break;
+      desde += 1000;
+    }
+  }
+  let lista = state.productos
+    .filter(p => esHoy || !p.created_at || new Date(p.created_at) <= fin)
+    .map(p => Object.assign({}, p, { stock_fecha: Math.max(0, (Number(p.stock_actual) || 0) - (delta[p.id] || 0)) }));
+  if(!op.inactivos) lista = lista.filter(p => p.estado === 'activo');
+  if(!op.sinStock) lista = lista.filter(p => p.stock_fecha > 0);
+  const grupos = agruparPorCategoria(lista);
+  const tot = (ps) => ({
+    refs: ps.length,
+    uds: ps.reduce((s,p) => s + p.stock_fecha, 0),
+    costo: ps.reduce((s,p) => s + p.stock_fecha * Number(p.costo || 0), 0),
+    venta: ps.reduce((s,p) => s + p.stock_fecha * Number(p.precio_venta || 0), 0),
+  });
+  return { esHoy, lista, grupos, total: tot(lista), tot };
+}
+
+/* Fotos a JPEG pequeño para el PDF (si una no carga, queda el espacio vacío) */
+function fotoParaPDF(url){
+  return new Promise(res => {
+    if(!url) return res(null);
+    const im = new Image();
+    im.crossOrigin = 'anonymous';
+    const fin = setTimeout(() => res(null), 12000);
+    im.onload = () => {
+      clearTimeout(fin);
+      try{
+        const c = document.createElement('canvas'); c.width = c.height = 120;
+        const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0,0,120,120);
+        const iw = im.naturalWidth || 120, ih = im.naturalHeight || 120, s = Math.max(120/iw, 120/ih);
+        x.drawImage(im, (120 - iw*s)/2, (120 - ih*s)/2, iw*s, ih*s);
+        res(c.toDataURL('image/jpeg', .82));
+      }catch(e){ res(null); }
+    };
+    im.onerror = () => { clearTimeout(fin); res(null); };
+    im.src = url.startsWith('data:') ? url : url + (url.includes('?') ? '&' : '?') + 'lixus-pdf=1';
+  });
+}
+async function fotosParaPDF(lista){
+  const mapa = {}; let hechas = 0;
+  const cola = lista.filter(p => p.imagen_url);
+  const trabajar = async () => { while(cola.length){ const p = cola.shift(); mapa[p.id] = await fotoParaPDF(p.imagen_url); hechas++; estadoExportar(`Preparando fotos ${hechas} de ${lista.filter(x => x.imagen_url).length}…`); } };
+  await Promise.all([trabajar(), trabajar(), trabajar(), trabajar()]);
+  return mapa;
+}
+
+async function exportarInventarioPDF(){
+  const op = opcionesExportar();
+  const botones = document.querySelectorAll('#formExportar [data-action^="exportar-"]'); botones.forEach(b => b.disabled = true);
+  try{
+    estadoExportar('Calculando el inventario…');
+    const inv = await inventarioALaFecha(op);
+    if(!inv.lista.length){ estadoExportar(''); toast('No hay productos para esa fecha con los filtros elegidos.','error'); return; }
+    let jsPDF; try{ jsPDF = await libPDF(); }catch(err){ estadoExportar(''); return avisoSinLibreria(err); }
+    const fotos = op.fotos ? await fotosParaPDF(inv.lista) : {};
+    estadoExportar('Armando el PDF…');
+    const doc = nuevoDocPDF(jsPDF, { unit:'mm', format:'a4' });
+    const empresa = state.ajustes.nombre_empresa || 'Lixus Company';
+    let y = await encabezadoPDF(doc, `Inventario al ${fechaLargaDe(op.fecha)}`,
+      [`${empresa} · Generado el ${new Date().toLocaleString('es-CO')} por ${nombreUsuarioActual()}`,
+       inv.esHoy ? 'Stock actual' : 'Stock calculado con los movimientos registrados hasta el final de ese día']);
+    // resumen
+    const kp = [['Referencias', fmtNum(inv.total.refs)], ['Unidades', fmtNum(inv.total.uds)]];
+    if(op.costos) kp.push(['Valor a costo', fmtMoney(inv.total.costo)]);
+    kp.push(['Valor a precio de venta', fmtMoney(inv.total.venta)]);
+    const W = doc.internal.pageSize.getWidth(), M = 14, ancho = (W - 2*M) / kp.length;
+    doc.setDrawColor(...LINEA); doc.setLineWidth(.2); doc.roundedRect(M, y, W - 2*M, 15, 2, 2);
+    kp.forEach(([et, val], i) => {
+      const x = M + i * ancho + 4;
+      if(i) doc.line(M + i * ancho, y, M + i * ancho, y + 15);
+      doc.setFont('helvetica','normal'); doc.setFontSize(7); doc.setTextColor(...GRIS); doc.text(et.toUpperCase(), x, y + 5.5);
+      doc.setFont('helvetica','bold'); doc.setFontSize(11); doc.setTextColor(...TINTA); doc.text(val, x, y + 11.5);
+    });
+    y += 21;
+
+    const conFoto = op.fotos;
+    const head = [[...(conFoto ? [''] : []), 'Producto', 'Stock', ...(op.costos ? ['Costo', 'Valor costo'] : []), 'Precio', 'Valor venta']];
+    const body = [];
+    const nCols = head[0].length;
+    inv.grupos.forEach(g => {
+      const t = inv.tot(g.productos);
+      body.push([{ content: `${g.nombre}  ·  ${fmtNum(t.refs)} ref. · ${fmtNum(t.uds)} u` + (op.costos ? `  ·  ${fmtMoney(t.costo)} a costo` : ''),
+        colSpan: nCols, styles:{ fillColor:FONDO, fontStyle:'bold', fontSize:8.5, cellPadding:{ top:2.4, bottom:2.4, left:2, right:2 } } }]);
+      g.productos.forEach(p => {
+        const garantia = textoGarantia(p.garantia_dias);
+        body.push([
+          ...(conFoto ? [{ content:'', foto: p.id }] : []),
+          `${p.nombre}\n${p.sku || 'Sin SKU'}${p.estado !== 'activo' ? ' · inactivo' : ''}${garantia ? ' · garantía ' + garantia : ''}`,
+          fmtNum(p.stock_fecha),
+          ...(op.costos ? [fmtMoney(p.costo), fmtMoney(p.stock_fecha * Number(p.costo||0))] : []),
+          fmtMoney(p.precio_venta), fmtMoney(p.stock_fecha * Number(p.precio_venta||0)),
+        ]);
+      });
+    });
+    const foot = [[...(conFoto ? [''] : []), 'Total', fmtNum(inv.total.uds), ...(op.costos ? ['', fmtMoney(inv.total.costo)] : []), '', fmtMoney(inv.total.venta)]];
+    const derecha = {}; for(let i = (conFoto ? 2 : 1); i < nCols; i++) derecha[i] = { halign:'right' };
+    if(conFoto) derecha[0] = { cellWidth:15 };
+    doc.autoTable({
+      startY: y, margin:{ left:M, right:M, top:16, bottom:16 }, head, body, foot, theme:'plain', showFoot:'lastPage',
+      styles:{ font:'helvetica', fontSize:8.5, textColor:TINTA, cellPadding:{ top:2, bottom:2, left:2, right:2 }, lineColor:LINEA, lineWidth:{ bottom:.2 }, valign:'middle', minCellHeight: conFoto ? 14 : 0 },
+      headStyles:{ fontSize:7, textColor:GRIS, fontStyle:'bold', lineColor:TINTA, lineWidth:{ bottom:.3 }, minCellHeight:0 },
+      footStyles:{ fontStyle:'bold', fontSize:9, lineColor:TINTA, lineWidth:{ top:.3 }, minCellHeight:0 },
+      columnStyles: derecha, didParseCell: alinearComo(derecha),
+      didDrawCell: (d) => {
+        if(d.section !== 'body' || !conFoto || d.column.index !== 0) return;
+        const raw = d.cell.raw; if(!raw || !raw.foto) return;
+        const s = 11, x = d.cell.x + 2, yy = d.cell.y + (d.cell.height - s) / 2;
+        const img = fotos[raw.foto];
+        if(img) doc.addImage(img, 'JPEG', x, yy, s, s);
+        else { doc.setDrawColor(...LINEA); doc.setFillColor(...FONDO); doc.roundedRect(x, yy, s, s, 1.5, 1.5, 'FD'); }
+      },
+    });
+    piePaginas(doc, `${empresa} · Inventario al ${fechaLargaDe(op.fecha)}${op.costos ? ' · valores con el costo actual de cada producto' : ''}`);
+    doc.save(`Inventario-${slugArchivo(empresa)}-${op.fecha}${op.fotos ? '-con-fotos' : ''}.pdf`);
+    estadoExportar('PDF descargado.');
+  }catch(err){
+    console.error(err); estadoExportar(''); toast('No se pudo crear el PDF del inventario.','error');
+  }finally{ botones.forEach(b => b.disabled = false); }
+}
+
+async function exportarInventarioExcel(){
+  const op = opcionesExportar();
+  const botones = document.querySelectorAll('#formExportar [data-action^="exportar-"]'); botones.forEach(b => b.disabled = true);
+  try{
+    estadoExportar('Calculando el inventario…');
+    const inv = await inventarioALaFecha(op);
+    if(!inv.lista.length){ estadoExportar(''); toast('No hay productos para esa fecha con los filtros elegidos.','error'); return; }
+    let XLSX; try{ XLSX = await libExcel(); }catch(err){ estadoExportar(''); return avisoSinLibreria(err); }
+    const empresa = state.ajustes.nombre_empresa || 'Lixus Company';
+    const enc = ['Categoría','Producto','SKU','Proveedor','Estado','Stock','Stock mínimo',
+      ...(op.costos ? ['Costo unitario','Valor a costo'] : []), 'Precio de venta','Valor a precio de venta','Garantía', ...(op.fotos ? ['Foto (enlace)'] : [])];
+    const filas = [];
+    inv.grupos.forEach(g => g.productos.forEach(p => filas.push([
+      g.nombre, p.nombre, p.sku || '', nombreProveedor(p.proveedor_id), p.estado === 'activo' ? 'Activo' : 'Inactivo',
+      p.stock_fecha, stockBajoUmbral(p),
+      ...(op.costos ? [Number(p.costo)||0, p.stock_fecha * (Number(p.costo)||0)] : []),
+      Number(p.precio_venta)||0, p.stock_fecha * (Number(p.precio_venta)||0), textoGarantia(p.garantia_dias) || '—',
+      ...(op.fotos ? [p.imagen_url && !String(p.imagen_url).startsWith('data:') ? p.imagen_url : ''] : []),
+    ])));
+    const total = ['Total','','','','', inv.total.uds, '', ...(op.costos ? ['', inv.total.costo] : []), '', inv.total.venta, '', ...(op.fotos ? [''] : [])];
+    const ws = XLSX.utils.aoa_to_sheet([enc, ...filas, [], total]);
+    const dinero = enc.map((h,i) => /Costo|Valor|Precio/.test(h) ? i : -1).filter(i => i >= 0);
+    const rango = XLSX.utils.decode_range(ws['!ref']);
+    for(let r = 1; r <= rango.e.r; r++) dinero.forEach(c => { const cel = ws[XLSX.utils.encode_cell({ r, c })]; if(cel && typeof cel.v === 'number') cel.z = '"$"#,##0'; });
+    ws['!cols'] = enc.map(h => ({ wch: h === 'Producto' ? 34 : h === 'Foto (enlace)' ? 50 : h === 'Proveedor' || h === 'Categoría' ? 20 : Math.max(10, h.length + 2) }));
+    ws['!autofilter'] = { ref: XLSX.utils.encode_range({ s:{ r:0, c:0 }, e:{ r: filas.length, c: enc.length - 1 } }) };
+
+    const res = [['Inventario al', fechaLargaDe(op.fecha)], ['Empresa', empresa], ['Generado', new Date().toLocaleString('es-CO')], ['Por', nombreUsuarioActual()],
+      ['Cálculo', inv.esHoy ? 'Stock actual' : 'Stock calculado con los movimientos registrados'], [],
+      ['Categoría','Referencias','Unidades', ...(op.costos ? ['Valor a costo'] : []), 'Valor a precio de venta']];
+    inv.grupos.forEach(g => { const t = inv.tot(g.productos); res.push([g.nombre, t.refs, t.uds, ...(op.costos ? [t.costo] : []), t.venta]); });
+    res.push(['Total', inv.total.refs, inv.total.uds, ...(op.costos ? [inv.total.costo] : []), inv.total.venta]);
+    const ws2 = XLSX.utils.aoa_to_sheet(res);
+    for(let r = 7; r < res.length; r++) for(let c = 3; c <= (op.costos ? 4 : 3); c++){ const cel = ws2[XLSX.utils.encode_cell({ r, c })]; if(cel && typeof cel.v === 'number') cel.z = '"$"#,##0'; }
+    ws2['!cols'] = [{ wch:24 }, { wch:24 }, { wch:12 }, { wch:18 }, { wch:22 }];
+
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, 'Inventario');
+    XLSX.utils.book_append_sheet(wb, ws2, 'Resumen');
+    XLSX.writeFile(wb, `Inventario-${slugArchivo(empresa)}-${op.fecha}.xlsx`);
+    estadoExportar('Excel descargado.');
+  }catch(err){
+    console.error(err); estadoExportar(''); toast('No se pudo crear el Excel del inventario.','error');
+  }finally{ botones.forEach(b => b.disabled = false); }
+}
+
 
 document.addEventListener('DOMContentLoaded', () => {
   const app = $('#app');
@@ -4075,7 +4951,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     const SOLO_ADMIN = ['nuevo-producto','editar-producto','cambiar-stock','eliminar-producto','escanear-sku',
                         'nueva-categoria','abrir-categorias','eliminar-categoria','eliminar-categoria-seleccionada',
-                        'nueva-entrada','nuevo-ajuste','reponer'];
+                        'nueva-entrada','nuevo-ajuste','reponer','abrir-reponer','editar-desde-reponer','pedido-pdf','pedido-whatsapp'];
     if(SOLO_ADMIN.includes(accion) && !puedeGestionarProductos()){
       toast('Solo el administrador puede cambiar productos y categorías.','error');
       return;
@@ -4142,7 +5018,20 @@ document.addEventListener('DOMContentLoaded', () => {
     else if(accion==='carrito-quitar'){ quitarDelCarrito(Number(id)); }
     else if(accion==='confirmar-venta'){ confirmarVenta(); }
     else if(accion==='generar-cotizacion'){ generarCotizacionImprimible(); }
-    else if(accion==='generar-factura'){ generarFacturaImprimible(id); }
+    else if(accion==='generar-factura'){ state.modal = { tipo:'factura', id }; render(); prepararFacturaPDF(id); }
+    else if(accion==='factura-whatsapp'){ facturaWhatsApp(id); }
+    else if(accion==='factura-compartir'){ facturaCompartir(id); }
+    else if(accion==='factura-pdf'){ facturaDescargar(id); }
+    else if(accion==='factura-imprimir'){ facturaImprimir(id); }
+    else if(accion==='nueva-venta-lista'){ state.modal = null; state.facturaPDF = null; render(); window.scrollTo(0,0); const c = document.getElementById('buscarProductoVenta'); if(c && window.matchMedia('(pointer: fine)').matches) c.focus(); }
+    else if(accion==='abrir-reponer'){ abrirReponer(); }
+    else if(accion==='reponer-modo'){ state.reponerModo = id; render(); }
+    else if(accion==='editar-desde-reponer'){ state.modal = { tipo:'producto', id, volverA:'reponer' }; render(); }
+    else if(accion==='pedido-whatsapp'){ pedidoWhatsApp(id); }
+    else if(accion==='pedido-pdf'){ pedidoPDF(); }
+    else if(accion==='abrir-exportar'){ state.modal = { tipo:'exportar' }; render(); }
+    else if(accion==='exportar-pdf'){ exportarInventarioPDF(); }
+    else if(accion==='exportar-excel'){ exportarInventarioExcel(); }
     else if(accion==='ver-venta'){ state.ventaExpandida = state.ventaExpandida===id ? null : id; render(); }
     else if(accion==='anular-venta'){ anularVenta(id); }
     else if(accion==='generar-reporte'){ generarReporteImprimible(); }
@@ -4175,6 +5064,7 @@ document.addEventListener('DOMContentLoaded', () => {
     else if(form.id === 'formStock') guardarStockRapido(form);
     else if(form.id === 'formNuevaCategoria') crearCategoria(form);
     else if(form.id === 'formAjustes') guardarAjustesNegocio(form);
+    else if(form.id === 'formReponer') registrarReposicion(form);
   });
 
   app.addEventListener('input', (e) => {
