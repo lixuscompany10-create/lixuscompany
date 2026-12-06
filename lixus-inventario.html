@@ -1149,7 +1149,17 @@ input[type=text],input[type=password],input[type=number],input[type=date],input[
 .fx-items .li-title{white-space:normal;}
 .fx-acciones{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:14px;}
 .fx-acciones .btn-wa{grid-column:1/-1;}
-#formReponer .seg button{display:flex;align-items:center;justify-content:center;gap:6px;}
+#formReponer .seg button,#formInforme .seg button{display:flex;align-items:center;justify-content:center;gap:6px;}
+.inst-box{padding:12px 14px;border:1px solid var(--line);border-radius:var(--r-lg);background:var(--surface-2);}
+.inst-box.sugerida{border-color:var(--accent);}
+.inst-box .field input{max-width:220px;}
+.inf-kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(10.5em,1fr));gap:8px;}
+.inf-kpi{padding:12px 14px;border:1px solid var(--line);border-radius:var(--r-lg);background:var(--surface-2);min-width:0;}
+.inf-kpi > span{display:block;font-size:12px;color:var(--text-3);font-weight:500;}
+.inf-kpi strong{display:block;font-size:20px;font-weight:600;line-height:1.25;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-variant-numeric:tabular-nums;}
+.inf-kpi em{display:block;font-style:normal;font-size:12px;color:var(--text-3);margin-top:2px;}
+.inf-pagos{display:flex;flex-wrap:wrap;gap:6px;}
+#informePreview .list .li-title{white-space:normal;}
 .rp-grupo{border:1px solid var(--line);border-radius:var(--r-lg);padding:4px 14px;background:var(--surface-2);}
 .rp-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:10px 0 8px;border-bottom:1px solid var(--line);font-size:13.5px;}
 .rp-row{display:flex;align-items:center;gap:12px;padding:10px 0;border-bottom:1px solid var(--line);}
@@ -1219,7 +1229,7 @@ const state = {
   imagenVista: null,        // producto mostrado en el visor de foto grande
   cols: { garantiaProd:false, garantiaItem:false, revisado:false },  // columnas nuevas de la v5 en Supabase
   reponerCant: {}, reponerExtra: [], reponerModo: 'llegada',
-  confirmando: false, facturaPDF: null,
+  confirmando: false, facturaPDF: null, informe: null,
   categorias: [], proveedores: [], productos: [], clientes: [],
   ventas: [], ventaItems: [], movimientos: [], config: {}, ajustes: {}
 };
@@ -1894,7 +1904,7 @@ function vistaVendedor(){
   } else if(state.tab==='mis-ventas'){
     const mias = state.ventas.filter(v => (v.fecha||'').slice(0,10) === hoyISO() && v.vendedor === state.vendedorNombre && v.estado !== 'anulada');
     const total = mias.reduce((s,v)=>s+Number(v.total||0),0);
-    c = encabezado('Mis ventas de hoy', 'Ventas registradas a tu nombre durante el día.', '', fechaLarga()) + `
+    c = encabezado('Mis ventas de hoy', 'Ventas registradas a tu nombre durante el día.', `<button class="btn" data-action="abrir-informe">${ic('chart')}Mi informe</button>`, fechaLarga()) + `
       <div class="kpis k3">
         <div class="kpi"><div class="kpi-top"><span>Vendido hoy</span>${ic('wallet')}</div><div class="kpi-value">${fmtMoney(total)}</div></div>
         <div class="kpi"><div class="kpi-top"><span>Ventas</span>${ic('receipt')}</div><div class="kpi-value">${fmtNum(mias.length)}</div></div>
@@ -2368,7 +2378,7 @@ function cambiarFiltro(seccion, campo, valor){
    ============================================================ */
 function tabVentasAdmin(){
   return `
-  ${encabezado('Ventas', 'Registra ventas, genera cotizaciones y consulta el historial.', '', fechaLarga())}
+  ${encabezado('Ventas', 'Registra ventas, genera cotizaciones y consulta el historial.', `<button class="btn" data-action="abrir-informe">${ic('chart')}Informe de ventas</button>`, fechaLarga())}
   ${panelVenta(true)}
   <div class="mt16">${historialVentasHtml(true)}</div>`;
 }
@@ -2494,6 +2504,7 @@ function carritoHtml(esAdmin){
         <label for="ventaDescuento">Descuento</label>
         <input type="number" min="0" id="ventaDescuento" inputmode="numeric" value="${state.ventaForm.descuento}" oninput="actualizarDescuento(this.value)">
       </div>
+      ${bloqueInstalacion()}
       <label class="checkbox-row">
         <input type="checkbox" id="ventaIncluirGarantia" ${state.ventaForm.incluir_garantia ? 'checked' : ''} onchange="state.ventaForm.incluir_garantia=this.checked">
         <span>Incluir nota de garantía (solo por defectos de fábrica o de instalación)</span>
@@ -2832,7 +2843,8 @@ function tabReportes(){
     <select aria-label="Año del informe" onchange="cambiarAnioReporte(this.value)" style="width:auto;">
       ${aniosDisponibles().map(a=>`<option value="${a}" ${a===anio?'selected':''}>${a}</option>`).join('')}
     </select>
-    <button class="btn" data-action="generar-reporte-mensual">${ic('printer')}Imprimir informe</button>`;
+    <button class="btn" data-action="generar-reporte-mensual">${ic('printer')}Imprimir informe</button>
+    <button class="btn btn-primary" data-action="abrir-informe">${ic('chart')}Informe de ventas</button>`;
 
   return `
   ${encabezado('Reportes', 'Ventas, márgenes e inventario valorizado del periodo.', acciones, `Año ${anio}`)}
@@ -2949,6 +2961,7 @@ function tabAccesos(){
           <div class="field"><label>Umbral de stock bajo</label><input type="number" min="0" name="umbral_stock_bajo" value="${esc(state.ajustes.umbral_stock_bajo||'5')}"></div>
           <div class="field"><label>IVA (%)</label><input type="number" min="0" name="iva_porcentaje" value="${esc(state.ajustes.iva_porcentaje||'19')}"></div>
           <div class="field" style="justify-content:flex-end;"><label class="checkbox-row" style="min-height:38px;align-items:center;"><input type="checkbox" name="iva_aplica" ${state.ajustes.iva_aplica==='true'?'checked':''}> Aplicar IVA en ventas</label></div>
+          <div class="field"><label>Precio de instalación sugerido</label><input type="number" min="0" step="1000" name="precio_instalacion" inputmode="numeric" placeholder="Ej: 80000" value="${esc(state.ajustes.precio_instalacion||'')}"></div>
           <div class="field"><label>Indicativo para WhatsApp</label><input type="text" name="whatsapp_indicativo" inputmode="numeric" value="${esc(state.ajustes.whatsapp_indicativo||'57')}"></div>
           <div class="full"><button type="submit" class="btn btn-primary">Guardar ajustes</button></div>
         </form>
@@ -3203,6 +3216,7 @@ function renderModal(){
   if(m.tipo === 'factura') return modalFactura(m);
   if(m.tipo === 'reponer') return modalReponer();
   if(m.tipo === 'exportar') return modalExportar();
+  if(m.tipo === 'informe') return modalInforme();
   return '';
 }
 
@@ -3914,7 +3928,7 @@ async function registrarAjuste(form){
    ============================================================ */
 async function guardarAjustesNegocio(form){
   const fd = new FormData(form);
-  const claves = ['nombre_empresa','moneda','margen_sugerido_global','umbral_stock_bajo','iva_porcentaje','whatsapp_indicativo'];
+  const claves = ['nombre_empresa','moneda','margen_sugerido_global','umbral_stock_bajo','iva_porcentaje','whatsapp_indicativo','precio_instalacion'];
   try{
     for(const k of claves){
       await supa.from('ajustes').upsert({ key:k, value: String(fd.get(k)||'') });
@@ -4939,6 +4953,326 @@ async function exportarInventarioExcel(){
   }finally{ botones.forEach(b => b.disabled = false); }
 }
 
+/* ============================================================
+   INFORME DE VENTAS: DÍA, MES O TRIMESTRE (PDF, Excel y resumen por WhatsApp)
+   ============================================================ */
+const MESES_ES = ['enero','febrero','marzo','abril','mayo','junio','julio','agosto','septiembre','octubre','noviembre','diciembre'];
+const cap1 = (t) => t ? t[0].toUpperCase() + t.slice(1) : t;
+function informeInicial(){
+  const hoy = hoyLocalISO(), d = new Date();
+  return { tipo:'mes', dia: hoy, mes: hoy.slice(0,7), trim: `${d.getFullYear()}-${Math.floor(d.getMonth()/3) + 1}`, vendedor:'', datos:null, cargando:false, error:'' };
+}
+/* Inicio y fin del periodo en la hora del equipo, más el periodo anterior para comparar */
+function periodoInforme(inf){
+  let ini, fin, ant, etiqueta, corto, etiquetaAnt;
+  if(inf.tipo === 'dia'){
+    const [y,m,d] = inf.dia.split('-').map(Number);
+    ini = new Date(y, m-1, d); fin = new Date(y, m-1, d+1); ant = new Date(y, m-1, d-1);
+    etiqueta = fechaLargaDe(inf.dia); corto = inf.dia; etiquetaAnt = 'el día anterior';
+  } else if(inf.tipo === 'mes'){
+    const [y,m] = inf.mes.split('-').map(Number);
+    ini = new Date(y, m-1, 1); fin = new Date(y, m, 1); ant = new Date(y, m-2, 1);
+    etiqueta = `${cap1(MESES_ES[m-1])} de ${y}`; corto = inf.mes; etiquetaAnt = MESES_ES[(m+10) % 12];
+  } else {
+    const [y,q] = inf.trim.split('-').map(Number);
+    ini = new Date(y, (q-1)*3, 1); fin = new Date(y, q*3, 1); ant = new Date(y, (q-2)*3, 1);
+    etiqueta = `T${q} ${y} · ${MESES_ES[(q-1)*3]} a ${MESES_ES[(q-1)*3 + 2]}`; corto = `${y}-T${q}`; etiquetaAnt = 'el trimestre anterior';
+  }
+  // periodo en curso: se compara contra el anterior hasta el mismo punto (no contra el periodo completo)
+  const ahora = new Date();
+  const parcial = ini <= ahora && fin > ahora;
+  const finAnt = parcial ? new Date(ant.getTime() + (ahora - ini)) : ini;
+  if(parcial) etiquetaAnt = inf.tipo === 'dia' ? 'ayer a la misma hora' : inf.tipo === 'mes' ? `${etiquetaAnt} a la misma fecha` : 'el trimestre anterior a la misma fecha';
+  return { ini, fin, ant, finAnt, etiqueta, corto, etiquetaAnt };
+}
+async function traerVentas(desde, hasta, conItems){
+  let ventas = [];
+  for(let i = 0;; i += 1000){
+    const { data, error } = await supa.from('ventas').select('*').gte('fecha', desde.toISOString()).lt('fecha', hasta.toISOString()).order('fecha', { ascending:true }).range(i, i + 999);
+    if(error) throw error;
+    ventas = ventas.concat(data || []);
+    if(!data || data.length < 1000) break;
+  }
+  let items = [];
+  if(conItems){
+    const ids = ventas.map(v => v.id);
+    for(let k = 0; k < ids.length; k += 150){
+      const lote = ids.slice(k, k + 150);
+      for(let j = 0;; j += 1000){
+        const { data, error } = await supa.from('venta_items').select('*').in('venta_id', lote).range(j, j + 999);
+        if(error) throw error;
+        items = items.concat(data || []);
+        if(!data || data.length < 1000) break;
+      }
+    }
+  }
+  return { ventas, items };
+}
+function resumirInforme(inf, actual, anterior){
+  const soloMias = state.modo === 'vendedor';
+  const filtro = (v) => soloMias ? v.vendedor === state.vendedorNombre : (!inf.vendedor || v.vendedor === inf.vendedor);
+  const validas = actual.ventas.filter(v => v.estado !== 'anulada' && filtro(v));
+  const anuladas = actual.ventas.filter(v => v.estado === 'anulada' && filtro(v));
+  const ids = new Set(validas.map(v => v.id));
+  const its = actual.items.filter(it => ids.has(it.venta_id));
+  const suma = (arr, f) => arr.reduce((s, x) => s + (Number(f(x)) || 0), 0);
+  const total = suma(validas, v => v.total), ganancia = suma(validas, v => v.ganancia), n = validas.length;
+  const prevTotal = suma(anterior.ventas.filter(v => v.estado !== 'anulada' && filtro(v)), v => v.total);
+  const grupo = (arr, clave, base) => { const m = new Map(); arr.forEach(x => { const k = clave(x); if(!m.has(k)) m.set(k, Object.assign({ clave:k }, base(x))); const g = m.get(k); g.n = (g.n||0) + 1; g._add(x, g); }); return Array.from(m.values()); };
+  const productos = grupo(its, it => it.producto_id || ('svc:' + it.producto_nombre), it => {
+    const p = it.producto_id ? productoPorId(it.producto_id) : null;
+    return { nombre: it.producto_nombre || (p ? p.nombre : '—'), categoria: it.producto_id ? (p ? nombreCategoria(p.categoria_id) : 'Sin categoría') : 'Servicios', uds:0, total:0, ganancia:0,
+      _add: (x, g) => { g.uds += Number(x.cantidad)||0; g.total += Number(x.subtotal)||0; g.ganancia += (Number(x.precio_unitario) - Number(x.costo_unitario||0)) * (Number(x.cantidad)||0); } };
+  }).sort((a,b) => b.total - a.total);
+  const catMap = new Map();
+  productos.forEach(p => { const c = catMap.get(p.categoria) || { nombre:p.categoria, uds:0, total:0, ganancia:0 }; c.uds += p.uds; c.total += p.total; c.ganancia += p.ganancia; catMap.set(p.categoria, c); });
+  const categorias = Array.from(catMap.values()).sort((a,b) => b.total - a.total);
+  const pagos = grupo(validas, v => v.metodo_pago || 'otro', () => ({ total:0, _add:(x,g) => { g.total += Number(x.total)||0; } })).sort((a,b) => b.total - a.total);
+  const vendedores = grupo(validas, v => v.vendedor || '—', () => ({ total:0, ganancia:0, _add:(x,g) => { g.total += Number(x.total)||0; g.ganancia += Number(x.ganancia)||0; } })).sort((a,b) => b.total - a.total);
+  const fechaLocal = (f) => new Date(f).toLocaleDateString('en-CA');
+  const porTiempo = inf.tipo === 'trimestre'
+    ? grupo(validas, v => fechaLocal(v.fecha).slice(0,7), () => ({ total:0, _add:(x,g) => { g.total += Number(x.total)||0; } })).sort((a,b) => a.clave.localeCompare(b.clave))
+    : grupo(validas, v => fechaLocal(v.fecha), () => ({ total:0, _add:(x,g) => { g.total += Number(x.total)||0; } })).sort((a,b) => a.clave.localeCompare(b.clave));
+  return { validas, anuladas, total, ganancia, n, uds: suma(its, it => it.cantidad), ticket: n ? total / n : 0,
+    margen: total ? ganancia / total * 100 : 0, prevTotal, cambio: prevTotal ? (total - prevTotal) / prevTotal * 100 : null,
+    totalAnuladas: suma(anuladas, v => v.total), productos, categorias, pagos, vendedores, porTiempo };
+}
+async function refrescarInforme(){
+  const inf = state.informe; if(!inf) return;
+  const per = periodoInforme(inf);
+  const clave = `${inf.tipo}|${inf.dia}|${inf.mes}|${inf.trim}`;
+  inf.cargando = true; inf.error = ''; pintarInforme();
+  try{
+    if(!inf.cache || inf.cache.clave !== clave){
+      const [actual, anterior] = await Promise.all([traerVentas(per.ini, per.fin, true), traerVentas(per.ant, per.finAnt, false)]);
+      inf.cache = { clave, actual, anterior };
+    }
+    if(state.informe !== inf) return;
+    inf.datos = resumirInforme(inf, inf.cache.actual, inf.cache.anterior);
+  }catch(err){ console.error(err); inf.datos = null; inf.error = 'No se pudieron traer las ventas. Revisa la conexión.'; }
+  inf.cargando = false; pintarInforme();
+}
+function verCostos(){ return state.modo !== 'vendedor'; }
+function vistaPreviaInforme(){
+  const inf = state.informe, r = inf.datos, per = periodoInforme(inf);
+  if(inf.cargando && !r) return `<p class="hint">Calculando el informe…</p>`;
+  if(inf.error) return `<div class="note">${ic('alert')}<span>${esc(inf.error)}</span></div>`;
+  if(!r) return '';
+  if(!r.n) return vacio('receipt', 'Sin ventas en este periodo', r.anuladas.length ? `${r.anuladas.length} venta(s) anulada(s).` : 'Elige otra fecha.');
+  const cambio = r.cambio === null ? '' : `<span class="delta ${r.cambio >= 0 ? 'up' : 'down'}">${r.cambio >= 0 ? '↑' : '↓'} ${Math.abs(r.cambio).toFixed(0)}%</span> vs. ${esc(per.etiquetaAnt)}`;
+  return `
+    <div class="inf-kpis">
+      <div class="inf-kpi"><span>Total vendido</span><strong>${fmtMoney(r.total)}</strong><em>${cambio || '&nbsp;'}</em></div>
+      <div class="inf-kpi"><span>Ventas</span><strong>${fmtNum(r.n)}</strong><em>ticket ${fmtMoney(r.ticket)}</em></div>
+      <div class="inf-kpi"><span>Unidades</span><strong>${fmtNum(r.uds)}</strong><em>${fmtNum(r.productos.length)} productos distintos</em></div>
+      ${verCostos() ? `<div class="inf-kpi"><span>Ganancia</span><strong>${fmtMoney(r.ganancia)}</strong><em>margen ${r.margen.toFixed(0)}%</em></div>` : ''}
+    </div>
+    <p class="section-label" style="margin:14px 0 6px;">Lo más vendido</p>
+    <div class="list">${r.productos.slice(0,5).map((p,i) => `<div class="li"><div class="li-main"><div class="li-title">${i+1}. ${esc(p.nombre)}</div><div class="li-sub">${fmtNum(p.uds)} u · ${esc(p.categoria)}</div></div><div class="li-end">${fmtMoney(p.total)}</div></div>`).join('')}</div>
+    <p class="section-label" style="margin:14px 0 6px;">Por forma de pago</p>
+    <div class="inf-pagos">${r.pagos.map(p => `<span class="pill pill-muted nodot">${esc(cap1(p.clave))} · ${fmtMoney(p.total)}</span>`).join('')}</div>
+    ${r.anuladas.length ? `<p class="hint">${r.anuladas.length} venta(s) anulada(s) por ${fmtMoney(r.totalAnuladas)}: no suman en el informe.</p>` : ''}`;
+}
+function pintarInforme(){
+  const el = document.getElementById('informePreview'); if(el) el.innerHTML = vistaPreviaInforme();
+  const bs = document.querySelectorAll('#formInforme [data-action^="informe-"]:not([data-action="informe-periodo"])');
+  bs.forEach(b => b.disabled = !(state.informe && state.informe.datos && state.informe.datos.n));
+}
+function trimestresDisponibles(){
+  const d = new Date(), lista = [];
+  let y = d.getFullYear(), q = Math.floor(d.getMonth()/3) + 1;
+  for(let i = 0; i < 8; i++){ lista.push({ v:`${y}-${q}`, t:`T${q} ${y} · ${MESES_ES[(q-1)*3].slice(0,3)} a ${MESES_ES[(q-1)*3+2].slice(0,3)}` }); q--; if(!q){ q = 4; y--; } }
+  return lista;
+}
+function modalInforme(){
+  const inf = state.informe;
+  const hoy = hoyLocalISO();
+  const vendedores = Array.from(new Set(state.ventas.map(v => v.vendedor).filter(Boolean))).sort();
+  const selector = inf.tipo === 'dia'
+    ? `<input type="date" id="infDia" value="${inf.dia}" max="${hoy}" onchange="state.informe.dia = this.value || hoyLocalISO(); refrescarInforme();">`
+    : inf.tipo === 'mes'
+      ? `<input type="month" id="infMes" value="${inf.mes}" max="${hoy.slice(0,7)}" onchange="state.informe.mes = this.value || hoyLocalISO().slice(0,7); refrescarInforme();">`
+      : `<select id="infTrim" onchange="state.informe.trim = this.value; refrescarInforme();">${trimestresDisponibles().map(t => `<option value="${t.v}" ${t.v === inf.trim ? 'selected' : ''}>${t.t}</option>`).join('')}</select>`;
+  const cuerpo = `
+    <form id="formInforme" class="form-grid" onsubmit="return false;">
+      <div class="seg full" role="radiogroup" aria-label="Periodo">
+        ${[['dia','Día'],['mes','Mes'],['trimestre','Trimestre']].map(([k,t]) => `<button type="button" role="radio" aria-checked="${inf.tipo===k}" class="${inf.tipo===k ? 'on' : ''}" data-action="informe-periodo" data-id="${k}">${t}</button>`).join('')}
+      </div>
+      <div class="field ${state.modo === 'vendedor' ? 'full' : ''}"><label for="${inf.tipo === 'dia' ? 'infDia' : inf.tipo === 'mes' ? 'infMes' : 'infTrim'}">${inf.tipo === 'dia' ? 'Día' : inf.tipo === 'mes' ? 'Mes' : 'Trimestre'}</label>${selector}</div>
+      ${state.modo === 'vendedor' ? '' : `<div class="field"><label for="infVend">Vendedor</label><select id="infVend" onchange="state.informe.vendedor = this.value; if(state.informe.cache){ state.informe.datos = resumirInforme(state.informe, state.informe.cache.actual, state.informe.cache.anterior); pintarInforme(); }"><option value="">Todos</option>${vendedores.map(v => `<option value="${esc(v)}" ${v === inf.vendedor ? 'selected' : ''}>${esc(v)}</option>`).join('')}</select></div>`}
+      <div class="full" id="informePreview" aria-live="polite">${vistaPreviaInforme()}</div>
+      <div class="modal-actions full">
+        <button type="button" class="btn" data-action="informe-whatsapp">${ic('message')}WhatsApp</button>
+        <button type="button" class="btn" data-action="informe-excel">${ic('download')}Excel</button>
+        <button type="button" class="btn btn-primary" data-action="informe-pdf">${ic('download')}PDF</button>
+      </div>
+    </form>`;
+  return marcoModal('Informe de ventas', state.modo === 'vendedor' ? 'Tus ventas del periodo: qué se vendió y cuánto' : 'Qué se vendió, cuánto y cuánto se ganó', cuerpo, true);
+}
+function abrirInforme(){
+  state.informe = state.informe || informeInicial();
+  state.modal = { tipo:'informe' }; render();
+  refrescarInforme();
+}
+
+function textoInformeWhatsApp(){
+  const inf = state.informe, r = inf.datos, per = periodoInforme(inf);
+  const empresa = state.ajustes.nombre_empresa || 'Lixus Company';
+  return [
+    `*${empresa} · Informe de ventas*`,
+    per.etiqueta + (state.modo === 'vendedor' ? ` · ${state.vendedorNombre}` : inf.vendedor ? ` · ${inf.vendedor}` : ''),
+    '',
+    `Total vendido: *${fmtMoney(r.total)}*` + (r.cambio === null ? '' : ` (${r.cambio >= 0 ? '+' : '−'}${Math.abs(r.cambio).toFixed(0)}% vs. ${per.etiquetaAnt})`),
+    `Ventas: ${fmtNum(r.n)} · Unidades: ${fmtNum(r.uds)} · Ticket: ${fmtMoney(r.ticket)}`,
+    verCostos() ? `Ganancia: ${fmtMoney(r.ganancia)} (margen ${r.margen.toFixed(0)}%)` : null,
+    '',
+    '*Lo más vendido*',
+    ...r.productos.slice(0,5).map((p,i) => `${i+1}. ${p.nombre}: ${fmtNum(p.uds)} u · ${fmtMoney(p.total)}`),
+    '',
+    '*Por forma de pago*',
+    ...r.pagos.map(p => `${cap1(p.clave)}: ${fmtMoney(p.total)}`),
+    r.anuladas.length ? `\nAnuladas: ${r.anuladas.length} por ${fmtMoney(r.totalAnuladas)} (no suman)` : null,
+  ].filter(l => l !== null).join('\n');
+}
+function informeWhatsApp(){
+  if(!state.informe || !state.informe.datos) return;
+  window.open(`https://wa.me/?text=${encodeURIComponent(textoInformeWhatsApp())}`, '_blank', 'noopener');
+}
+
+async function informePDF(){
+  const inf = state.informe, r = inf && inf.datos; if(!r) return;
+  let jsPDF; try{ jsPDF = await libPDF(); }catch(err){ return avisoSinLibreria(err); }
+  const per = periodoInforme(inf), costos = verCostos();
+  const empresa = state.ajustes.nombre_empresa || 'Lixus Company';
+  const quien = state.modo === 'vendedor' ? state.vendedorNombre : inf.vendedor;
+  const doc = nuevoDocPDF(jsPDF, { unit:'mm', format:'a4' });
+  const W = doc.internal.pageSize.getWidth(), H = doc.internal.pageSize.getHeight(), M = 14;
+  let y = await encabezadoPDF(doc, 'Informe de ventas', [`${empresa} · ${per.etiqueta}${quien ? ' · ' + quien : ''}`, `Generado el ${new Date().toLocaleString('es-CO')} por ${nombreUsuarioActual()}`]);
+  // cifras principales
+  const kp = [['Total vendido', fmtMoney(r.total), r.cambio === null ? '' : `${r.cambio >= 0 ? '+' : '-'}${Math.abs(r.cambio).toFixed(0)}% vs. periodo anterior`],
+    ['Ventas', fmtNum(r.n), `ticket ${fmtMoney(r.ticket)}`], ['Unidades', fmtNum(r.uds), `${fmtNum(r.productos.length)} productos`]];
+  if(costos) kp.push(['Ganancia', fmtMoney(r.ganancia), `margen ${r.margen.toFixed(0)}%`]);
+  const ancho = (W - 2*M) / kp.length;
+  doc.setDrawColor(...LINEA); doc.setLineWidth(.2); doc.roundedRect(M, y, W - 2*M, 19, 2, 2);
+  kp.forEach(([et, val, sub], i) => {
+    const x = M + i*ancho + 4; if(i) doc.line(M + i*ancho, y, M + i*ancho, y + 19);
+    doc.setFont('helvetica','normal'); doc.setFontSize(7); doc.setTextColor(...GRIS); doc.text(et.toUpperCase(), x, y + 5.5);
+    doc.setFont('helvetica','bold'); doc.setFontSize(12); doc.setTextColor(...TINTA); doc.text(val, x, y + 11.8);
+    doc.setFont('helvetica','normal'); doc.setFontSize(7.5); doc.setTextColor(...GRIS); if(sub) doc.text(sub, x, y + 16.2);
+  });
+  y += 23;
+  if(r.cambio !== null){
+    doc.setFont('helvetica','normal'); doc.setFontSize(8); doc.setTextColor(...GRIS);
+    doc.text(`Periodo anterior (${per.etiquetaAnt}): ${fmtMoney(r.prevTotal)}. Cambio: ${r.cambio >= 0 ? '+' : '-'}${Math.abs(r.cambio).toFixed(0)}%.`, M, y);
+    y += 4;
+  }
+  y += 5;
+  const tabla = (titulo, head, body, cols, foot) => {
+    if(y > H - 40){ doc.addPage(); y = 18; }
+    doc.setFont('helvetica','bold'); doc.setFontSize(11); doc.setTextColor(...TINTA); doc.text(titulo, M, y);
+    doc.autoTable({ startY: y + 3, margin:{ left:M, right:M, top:16, bottom:16 }, head:[head], body, foot: foot ? [foot] : undefined, theme:'plain', showFoot:'lastPage',
+      styles:{ font:'helvetica', fontSize:8.5, textColor:TINTA, cellPadding:2, lineColor:LINEA, lineWidth:{ bottom:.2 } },
+      headStyles:{ fontSize:7, textColor:GRIS, fontStyle:'bold', lineColor:TINTA, lineWidth:{ bottom:.3 } },
+      footStyles:{ fontStyle:'bold', lineColor:TINTA, lineWidth:{ top:.3 } },
+      columnStyles: cols, didParseCell: alinearComo(cols) });
+    y = doc.lastAutoTable.finalY + 9;
+  };
+  const pct = (v) => r.total ? (v / r.total * 100).toFixed(0) + '%' : '-';
+  const der = (desde, hasta) => { const o = {}; for(let i = desde; i <= hasta; i++) o[i] = { halign:'right' }; return o; };
+  tabla('Qué se vendió', ['Producto','Categoría','Unidades','Total vendido', ...(costos ? ['Ganancia*'] : []), '% del total'],
+    r.productos.map(p => [p.nombre, p.categoria, fmtNum(p.uds), fmtMoney(p.total), ...(costos ? [fmtMoney(p.ganancia)] : []), pct(p.total)]),
+    der(2, costos ? 5 : 4), ['Total', '', fmtNum(r.uds), fmtMoney(r.productos.reduce((s,p)=>s+p.total,0)), ...(costos ? [fmtMoney(r.productos.reduce((s,p)=>s+p.ganancia,0))] : []), '']);
+  tabla('Por categoría', ['Categoría','Unidades','Total vendido','% del total'], r.categorias.map(c => [c.nombre, fmtNum(c.uds), fmtMoney(c.total), pct(c.total)]), der(1, 3));
+  tabla('Por forma de pago', ['Forma de pago','Ventas','Total'], r.pagos.map(p => [cap1(p.clave), fmtNum(p.n), fmtMoney(p.total)]), der(1, 2), ['Total', fmtNum(r.n), fmtMoney(r.total)]);
+  if(!quien && r.vendedores.length > 1 || (!quien && costos)) tabla('Por vendedor', ['Vendedor','Ventas','Total', ...(costos ? ['Ganancia'] : [])], r.vendedores.map(v => [v.clave, fmtNum(v.n), fmtMoney(v.total), ...(costos ? [fmtMoney(v.ganancia)] : [])]), der(1, costos ? 3 : 2));
+  if(inf.tipo === 'dia'){
+    tabla('Detalle de ventas', ['N°','Hora','Cliente','Vendedor','Pago','Total'],
+      r.validas.map(v => [String(v.numero_venta ?? ''), new Date(v.fecha).toLocaleTimeString('es-CO', { hour:'2-digit', minute:'2-digit' }), v.cliente_nombre || 'Consumidor final', v.vendedor || '', cap1(v.metodo_pago || ''), fmtMoney(v.total)]), der(5, 5));
+  } else {
+    tabla(inf.tipo === 'mes' ? 'Ventas por día' : 'Ventas por mes', [inf.tipo === 'mes' ? 'Día' : 'Mes', 'Ventas', 'Total'],
+      r.porTiempo.map(t => [inf.tipo === 'mes' ? fechaLargaDe(t.clave) : cap1(MESES_ES[Number(t.clave.slice(5,7)) - 1]) + ' ' + t.clave.slice(0,4), fmtNum(t.n), fmtMoney(t.total)]), der(1, 2));
+  }
+  const notas = [];
+  if(costos) notas.push('* Ganancia por producto: precio menos costo, antes de descuentos. La ganancia total ya descuenta los descuentos.');
+  if(r.anuladas.length) notas.push(`Ventas anuladas: ${r.anuladas.length} por ${fmtMoney(r.totalAnuladas)}. No suman en este informe.`);
+  doc.setFont('helvetica','normal'); doc.setFontSize(7.8); doc.setTextColor(...GRIS);
+  notas.forEach(n => { const t = doc.splitTextToSize(n, W - 2*M); if(y + t.length*3.6 > H - 14){ doc.addPage(); y = 18; } doc.text(t, M, y); y += t.length*3.6 + 1.5; });
+  piePaginas(doc, `${empresa} · Informe de ventas · ${per.etiqueta}`);
+  doc.save(`Informe-ventas-${slugArchivo(empresa)}-${per.corto}${quien ? '-' + slugArchivo(quien) : ''}.pdf`);
+}
+
+async function informeExcel(){
+  const inf = state.informe, r = inf && inf.datos; if(!r) return;
+  let XLSX; try{ XLSX = await libExcel(); }catch(err){ return avisoSinLibreria(err); }
+  const per = periodoInforme(inf), costos = verCostos();
+  const empresa = state.ajustes.nombre_empresa || 'Lixus Company';
+  const dinero = (ws, cols, desde) => { const rg = XLSX.utils.decode_range(ws['!ref']); for(let f = desde; f <= rg.e.r; f++) cols.forEach(c => { const cel = ws[XLSX.utils.encode_cell({ r:f, c })]; if(cel && typeof cel.v === 'number') cel.z = '"$"#,##0'; }); };
+  const res = [['Informe de ventas', per.etiqueta], ['Empresa', empresa], ['Vendedor', (state.modo === 'vendedor' ? state.vendedorNombre : inf.vendedor) || 'Todos'], ['Generado', new Date().toLocaleString('es-CO')], [],
+    ['Total vendido', r.total], ['Ventas', r.n], ['Unidades', r.uds], ['Ticket promedio', Math.round(r.ticket)],
+    ...(costos ? [['Ganancia', r.ganancia], ['Margen', r.total ? r.ganancia / r.total : 0]] : []),
+    ['Periodo anterior', r.prevTotal], ['Cambio vs. periodo anterior', r.cambio === null ? '—' : r.cambio / 100],
+    ['Ventas anuladas (no suman)', r.totalAnuladas], [], ['Forma de pago', 'Ventas', 'Total'], ...r.pagos.map(p => [cap1(p.clave), p.n, p.total])];
+  const ws1 = XLSX.utils.aoa_to_sheet(res);
+  res.forEach((fila, i) => { const c = ws1[XLSX.utils.encode_cell({ r:i, c:1 })]; if(!c || typeof c.v !== 'number') return;
+    if(/Margen|Cambio/.test(fila[0])) c.z = '0%'; else if(/Total|Ticket|Ganancia|anterior|anuladas/.test(fila[0])) c.z = '"$"#,##0'; });
+  const inicioPagos = res.length - r.pagos.length; for(let i = inicioPagos; i < res.length; i++){ const c = ws1[XLSX.utils.encode_cell({ r:i, c:2 })]; if(c) c.z = '"$"#,##0'; }
+  ws1['!cols'] = [{ wch:30 }, { wch:24 }, { wch:16 }];
+  const ws2 = XLSX.utils.aoa_to_sheet([['Producto','Categoría','Unidades','Total vendido', ...(costos ? ['Ganancia (antes de descuentos)'] : [])], ...r.productos.map(p => [p.nombre, p.categoria, p.uds, p.total, ...(costos ? [p.ganancia] : [])])]);
+  dinero(ws2, costos ? [3,4] : [3], 1); ws2['!cols'] = [{ wch:34 }, { wch:18 }, { wch:10 }, { wch:16 }, { wch:28 }];
+  const ws3 = XLSX.utils.aoa_to_sheet([['N°','Fecha','Cliente','Vendedor','Forma de pago','Subtotal','Descuento','Total', ...(costos ? ['Ganancia'] : [])],
+    ...r.validas.map(v => [v.numero_venta, new Date(v.fecha).toLocaleString('es-CO'), v.cliente_nombre || 'Consumidor final', v.vendedor || '', cap1(v.metodo_pago || ''), Number(v.subtotal)||0, Number(v.descuento)||0, Number(v.total)||0, ...(costos ? [Number(v.ganancia)||0] : [])])]);
+  dinero(ws3, costos ? [5,6,7,8] : [5,6,7], 1); ws3['!cols'] = [{ wch:7 }, { wch:22 }, { wch:24 }, { wch:14 }, { wch:14 }, { wch:12 }, { wch:12 }, { wch:12 }, { wch:12 }];
+  const ws4 = XLSX.utils.aoa_to_sheet([[inf.tipo === 'trimestre' ? 'Mes' : 'Día', 'Ventas', 'Total'], ...r.porTiempo.map(t => [t.clave, t.n, t.total])]);
+  dinero(ws4, [2], 1); ws4['!cols'] = [{ wch:14 }, { wch:10 }, { wch:16 }];
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws1, 'Resumen');
+  XLSX.utils.book_append_sheet(wb, ws2, 'Productos');
+  XLSX.utils.book_append_sheet(wb, ws3, 'Ventas');
+  XLSX.utils.book_append_sheet(wb, ws4, inf.tipo === 'trimestre' ? 'Por mes' : 'Por día');
+  XLSX.writeFile(wb, `Informe-ventas-${slugArchivo(empresa)}-${per.corto}.xlsx`);
+}
+
+/* ============================================================
+   INSTALACIÓN COMO OPCIÓN AL REGISTRAR LA VENTA
+   ============================================================ */
+function lineaInstalacion(){ return state.carrito.find(l => !l.producto_id && /instalaci/i.test(l.nombre || '')); }
+function precioInstalacionSugerido(){
+  let v = Number(state.ajustes.precio_instalacion) || 0;
+  if(!v){ try{ v = Number(localStorage.getItem('lixus.instalacion')) || 0; }catch(e){} }
+  return v;
+}
+function bloqueInstalacion(){
+  const l = lineaInstalacion();
+  const conCamaras = itemsIncluyenCategoria(state.carrito, 'Cámaras');
+  return `
+      <div class="inst-box${!l && conCamaras ? ' sugerida' : ''}">
+        <label class="checkbox-row">
+          <input type="checkbox" id="ventaInstalacion" ${l ? 'checked' : ''} onchange="toggleInstalacion(this.checked)">
+          <span><strong>Incluir instalación</strong>${!l && conCamaras ? ' · el cliente lleva cámaras' : ''}</span>
+        </label>
+        ${l ? `<div class="field" style="margin-top:10px;">
+          <label for="ventaInstalacionValor">Valor de la instalación</label>
+          <input type="number" min="0" step="1000" id="ventaInstalacionValor" inputmode="numeric" value="${Number(l.precio_unitario) || ''}" placeholder="Ej: 80000"
+            oninput="valorInstalacion(this.value, false)" onchange="valorInstalacion(this.value, true)">
+        </div>` : ''}
+      </div>`;
+}
+function toggleInstalacion(on){
+  const l = lineaInstalacion();
+  if(on && !l) state.carrito.push({ producto_id:null, nombre:'Instalación', precio_unitario: precioInstalacionSugerido(), costo_unitario:0, cantidad:1, garantia_dias:0 });
+  if(!on && l) state.carrito = state.carrito.filter(x => x !== l);
+  render();
+  if(on) setTimeout(() => { const c = document.getElementById('ventaInstalacionValor'); if(c){ c.focus(); c.select(); } }, 30);
+}
+function valorInstalacion(v, final){
+  const l = lineaInstalacion(); if(!l) return;
+  l.precio_unitario = Math.max(0, Math.round(Number(v) || 0));
+  if(final){
+    try{ if(l.precio_unitario) localStorage.setItem('lixus.instalacion', String(l.precio_unitario)); }catch(e){}
+    render();
+  } else actualizarDescuento(state.ventaForm.descuento);   // actualiza los totales sin perder el foco del campo
+}
+
 
 document.addEventListener('DOMContentLoaded', () => {
   const app = $('#app');
@@ -5032,6 +5366,11 @@ document.addEventListener('DOMContentLoaded', () => {
     else if(accion==='abrir-exportar'){ state.modal = { tipo:'exportar' }; render(); }
     else if(accion==='exportar-pdf'){ exportarInventarioPDF(); }
     else if(accion==='exportar-excel'){ exportarInventarioExcel(); }
+    else if(accion==='abrir-informe'){ abrirInforme(); }
+    else if(accion==='informe-periodo'){ state.informe.tipo = id; render(); refrescarInforme(); }
+    else if(accion==='informe-pdf'){ informePDF(); }
+    else if(accion==='informe-excel'){ informeExcel(); }
+    else if(accion==='informe-whatsapp'){ informeWhatsApp(); }
     else if(accion==='ver-venta'){ state.ventaExpandida = state.ventaExpandida===id ? null : id; render(); }
     else if(accion==='anular-venta'){ anularVenta(id); }
     else if(accion==='generar-reporte'){ generarReporteImprimible(); }
