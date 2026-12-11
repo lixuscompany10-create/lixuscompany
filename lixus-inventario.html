@@ -1227,7 +1227,8 @@ const state = {
   puedeInstalar: false,     // el navegador ofreció instalar la app
   escaner: null,            // instancia del lector de códigos activo
   imagenVista: null,        // producto mostrado en el visor de foto grande
-  cols: { garantiaProd:false, garantiaItem:false, revisado:false },  // columnas nuevas de la v5 en Supabase
+  tiendaWeb: { estado:'nuevo', datos:{}, borrador:{}, error:'', guardando:false },  // textos de la tienda web (sql/tienda-contenido.sql)
+  cols: { garantiaProd:false, garantiaItem:false, descripcionProd:false, revisado:false },  // columnas nuevas de la v5 en Supabase
   reponerCant: {}, reponerExtra: [], reponerModo: 'llegada',
   confirmando: false, facturaPDF: null, informe: null,
   categorias: [], proveedores: [], productos: [], clientes: [],
@@ -1590,6 +1591,7 @@ function navItems(){
       {id:'proveedores', label:'Proveedores', icono:'truck'},
       {grupo:'Sistema'},
       {id:'accesos', label:'Accesos y respaldo', corto:'Accesos', icono:'shield'},
+      {id:'tienda-web', label:'Tienda web', corto:'Tienda', icono:'link'},
     ];
   }
   if(state.modo === 'vendedor'){
@@ -1894,6 +1896,7 @@ function vistaAdmin(){
   else if(state.tab==='clientes') c = tabClientes();
   else if(state.tab==='reportes') c = tabReportes();
   else if(state.tab==='accesos') c = tabAccesos();
+  else if(state.tab==='tienda-web') c = tabTiendaWeb();
   return shell(c);
 }
 
@@ -2932,6 +2935,163 @@ function valorizar(prods){
 /* ============================================================
    ACCESOS, AJUSTES Y RESPALDO
    ============================================================ */
+/* ============================================================
+   TIENDA WEB: textos que el administrador cambia sin tocar código
+   Se guardan con guardar_contenido_tienda() (sql/tienda-contenido.sql),
+   que comprueba la contraseña de administrador en el servidor.
+   El WhatsApp y las redes NO van aquí: siguen en js/config.js de la tienda.
+   ============================================================ */
+const TIENDA_URL = 'https://lixuscompany10-create.github.io/pagina-web/';
+const TIENDA_CAMPOS = [
+  { clave:'banner_titulo',    max:60,  etiqueta:'Título del banner', ejemplo:'Cámaras' },
+  { clave:'banner_cursiva',   max:40,  etiqueta:'Palabras en cursiva azul', ejemplo:'con instalación', ayuda:'Van después del título, en cursiva y en azul.' },
+  { clave:'banner_texto',     max:160, etiqueta:'Texto del banner', ejemplo:'En Bogotá te la dejamos funcionando.', largo:true },
+  { clave:'banner_boton',     max:30,  etiqueta:'Texto del botón', ejemplo:'Ver cámaras' },
+  { clave:'banner_grupo',     max:40,  etiqueta:'El botón lleva a la categoría', ejemplo:'Cámaras de seguridad', lista:true, ayuda:'Vacío: lleva a todos los productos.' },
+  { clave:'banner_producto',  max:36,  etiqueta:'Foto del banner', producto:true },
+  { clave:'aviso',            max:140, etiqueta:'Aviso arriba de la página', ejemplo:'El 24 y 31 de diciembre abrimos hasta la 1 p. m.', largo:true, ayuda:'Vacío: no se muestra ningún aviso.' },
+  { clave:'horario_whatsapp', max:60,  etiqueta:'Horario de atención por WhatsApp', ejemplo:'de 9 a. m. a 7 p. m.', ayuda:'Se lee: "Te respondemos por WhatsApp de 9 a. m. a 7 p. m."' },
+];
+
+async function cargarContenidoTienda(){
+  state.tiendaWeb.estado = 'cargando';
+  try{
+    const { data, error } = await supa.rpc('contenido_tienda');
+    if(error){
+      state.tiendaWeb.estado = 'error';
+      state.tiendaWeb.error = error.code === 'PGRST202'
+        ? 'Falta correr sql/tienda-contenido.sql en el SQL Editor de Supabase.'
+        : 'No se pudieron leer los textos de la tienda. Revisa tu conexión e inténtalo de nuevo.';
+    } else {
+      state.tiendaWeb.datos = (data && typeof data === 'object') ? data : {};
+      state.tiendaWeb.estado = 'listo';
+    }
+  }catch(e){
+    state.tiendaWeb.estado = 'error';
+    state.tiendaWeb.error = 'No se pudieron leer los textos de la tienda. Revisa tu conexión e inténtalo de nuevo.';
+  }
+  render();
+}
+
+function tabTiendaWeb(){
+  const tw = state.tiendaWeb;
+  const cab = encabezado('Tienda web', 'Banner, aviso y horario de la tienda. Al guardar, el cliente lo ve al recargar la página.',
+    `<a class="btn" href="${TIENDA_URL}" target="_blank" rel="noopener">${ic('link')}Ver la tienda</a>`);
+  if(tw.estado === 'nuevo'){ setTimeout(cargarContenidoTienda, 0); tw.estado = 'cargando'; }
+  if(tw.estado === 'cargando') return cab + `<section class="card"><div class="card-body"><p class="hint">Cargando los textos de la tienda…</p></div></section>`;
+  if(tw.estado === 'error') return cab + `<section class="card"><div class="card-body">
+      <p>${ic('alert')} ${esc(tw.error)}</p>
+      <button class="btn mt16" data-action="recargar-tienda-web">${ic('refresh')}Intentar de nuevo</button></div></section>`;
+
+  const d = tw.datos || {};
+  const conFoto = state.productos.filter(p => p.estado === 'activo' && p.imagen_url).sort((a,b) => String(a.nombre).localeCompare(String(b.nombre)));
+  const campo = (f) => {
+    const id = 'tw_' + f.clave, v = (f.clave in tw.borrador ? tw.borrador[f.clave] : d[f.clave]) || '';
+    let control;
+    if(f.producto){
+      control = `<select name="${f.clave}" id="${id}"><option value="">Sin foto</option>${conFoto.map(p => `<option value="${esc(p.id)}"${p.id === v ? ' selected' : ''}>${esc(p.nombre)}</option>`).join('')}</select>`;
+    } else if(f.largo){
+      control = `<textarea name="${f.clave}" id="${id}" maxlength="${f.max}" placeholder="${esc(f.ejemplo)}" rows="2">${esc(v)}</textarea>`;
+    } else {
+      control = `<input type="text" name="${f.clave}" id="${id}" maxlength="${f.max}" placeholder="${esc(f.ejemplo)}" value="${esc(v)}"${f.lista ? ' list="tw_categorias"' : ''}>`;
+    }
+    return `<div class="field${f.largo || f.producto ? ' full' : ''}"><label for="${id}">${esc(f.etiqueta)}</label>${control}${f.ayuda ? `<p class="hint">${esc(f.ayuda)}</p>` : ''}</div>`;
+  };
+  setTimeout(previaBannerTienda, 0);   // pinta la vista previa cuando el formulario ya está en pantalla
+  const banner = TIENDA_CAMPOS.filter(f => f.clave.startsWith('banner_'));
+  const otros = TIENDA_CAMPOS.filter(f => !f.clave.startsWith('banner_'));
+
+  return cab + `
+  <form id="formTiendaWeb" autocomplete="off">
+    <div class="grid grid-2">
+      <section class="card">
+        <div class="card-head"><div><h3>Banner del inicio</h3><p class="card-sub">Vacío: la tienda muestra su portada de siempre</p></div></div>
+        <div class="card-body form-grid">${banner.map(campo).join('')}
+          <datalist id="tw_categorias">${state.categorias.map(c => `<option value="${esc(c.nombre)}">`).join('')}</datalist>
+        </div>
+      </section>
+      <section class="card">
+        <div class="card-head"><div><h3>Así se verá</h3><p class="card-sub">Vista aproximada del banner</p></div></div>
+        <div class="card-body"><div id="previaBanner" style="background:#0A0A0F;color:#F4F6FB;border-radius:16px;padding:20px;display:flex;gap:16px;align-items:center;min-height:150px;"></div></div>
+      </section>
+    </div>
+    <div class="grid grid-2 mt16">
+      <section class="card">
+        <div class="card-head"><div><h3>Aviso y horario</h3><p class="card-sub">Textos cortos y concretos</p></div></div>
+        <div class="card-body form-grid">${otros.map(campo).join('')}</div>
+      </section>
+      <section class="card">
+        <div class="card-head"><div><h3>Guardar</h3><p class="card-sub">El servidor confirma que eres el administrador</p></div></div>
+        <div class="card-body form-grid">
+          <div class="field full"><label for="tw_clave">Contraseña de administrador</label><input type="password" id="tw_clave" name="clave_admin" autocomplete="current-password" required></div>
+          <p class="hint full">El número de WhatsApp y las redes no se cambian aquí: están en js/config.js de la tienda, en GitHub.</p>
+          <div class="full"><button type="submit" class="btn btn-primary"${tw.guardando ? ' disabled' : ''}>${tw.guardando ? 'Guardando…' : 'Guardar y publicar'}</button></div>
+        </div>
+      </section>
+    </div>
+  </form>`;
+}
+
+/* Vista previa del banner: solo texto (textContent), nunca HTML */
+function previaBannerTienda(){
+  const caja = document.getElementById('previaBanner');
+  const form = document.getElementById('formTiendaWeb');
+  if(!caja || !form) return;
+  const v = (n) => (form.elements[n] ? String(form.elements[n].value).trim() : '');
+  caja.textContent = '';
+  if(!v('banner_titulo')){
+    const p = document.createElement('p'); p.style.color = '#9AA1B2';
+    p.textContent = 'Sin título: la tienda muestra su portada de siempre.';
+    caja.appendChild(p); return;
+  }
+  const texto = document.createElement('div'); texto.style.flex = '1';
+  const h = document.createElement('div');
+  h.style.cssText = "font-family:'Playfair Display',Georgia,serif;font-weight:700;font-size:24px;line-height:1.2;";
+  h.textContent = v('banner_titulo') + (v('banner_cursiva') ? ' ' : '');
+  if(v('banner_cursiva')){ const em = document.createElement('em'); em.style.cssText = 'color:#2F6BFF;font-weight:400;'; em.textContent = v('banner_cursiva'); h.appendChild(em); }
+  texto.appendChild(h);
+  if(v('banner_texto')){ const p = document.createElement('p'); p.style.cssText = 'color:#9AA1B2;margin:8px 0 12px;font-size:14px;'; p.textContent = v('banner_texto'); texto.appendChild(p); }
+  const b = document.createElement('span'); b.style.cssText = 'display:inline-block;background:#2962F0;color:#fff;border-radius:999px;padding:8px 16px;font-size:13px;font-weight:600;';
+  b.textContent = v('banner_boton') || 'Ver productos'; texto.appendChild(b);
+  caja.appendChild(texto);
+  const prod = productoPorId(v('banner_producto'));
+  if(prod && prod.imagen_url){
+    const img = document.createElement('img'); img.src = prod.imagen_url; img.alt = prod.nombre;
+    img.style.cssText = 'width:110px;height:110px;object-fit:cover;border-radius:12px;flex:none;';
+    caja.appendChild(img);
+  }
+}
+
+async function guardarContenidoTienda(form){
+  if(state.modo !== 'admin'){ toast('Solo el administrador puede cambiar la tienda web.','error'); return; }
+  const clave = form.elements.clave_admin.value;
+  if(!clave){ toast('Escribe la contraseña de administrador.','error'); return; }
+  const contenido = {};
+  TIENDA_CAMPOS.forEach(f => { contenido[f.clave] = String(form.elements[f.clave]?.value || '').trim().slice(0, f.max); });
+  state.tiendaWeb.guardando = true;
+  const boton = form.querySelector('button[type="submit"]');
+  if(boton){ boton.disabled = true; boton.textContent = 'Guardando…'; }
+  try{
+    const { data, error } = await supa.rpc('guardar_contenido_tienda', { p_clave_admin: clave, p_contenido: contenido });
+    if(error){
+      const msg = error.code === '28P01' ? 'Contraseña de administrador incorrecta.'
+        : error.code === 'PGRST202' ? 'Falta correr sql/tienda-contenido.sql en Supabase.'
+        : (error.code === '22001' || error.code === '22023') ? error.message
+        : 'No se pudo guardar. Revisa tu conexión e inténtalo de nuevo.';
+      toast(msg, 'error');
+    } else {
+      state.tiendaWeb.datos = data || {};
+      state.tiendaWeb.borrador = {};
+      toast('Guardado. La tienda ya muestra los cambios.', 'success');
+    }
+  }catch(e){
+    toast('No se pudo guardar. Revisa tu conexión e inténtalo de nuevo.', 'error');
+  }
+  state.tiendaWeb.guardando = false;
+  form.elements.clave_admin.value = '';
+  render();
+}
+
 function tabAccesos(){
   const url = baseUrl();
   const fila = (rol, sufijo) => `
@@ -3387,6 +3547,7 @@ function modalProducto(id){
         </div>
       </div>
       <div class="field full"><label for="campoNotas">Notas</label><textarea name="notas" id="campoNotas" placeholder="Opcional">${esc(p?.notas||'')}</textarea></div>
+      ${state.cols.descripcionProd ? `<div class="field full"><label for="campoDescripcion">Descripción para la tienda web</label><textarea name="descripcion_publica" id="campoDescripcion" maxlength="400" placeholder="Opcional. Qué es y qué hace, en una o dos frases.">${esc(p?.descripcion_publica||'')}</textarea><p class="hint">La ven los clientes en la tienda web. No pongas precio ni garantía: salen solos. Las notas de arriba siguen siendo internas.</p></div>` : ''}
       ${accionesModal(p ? 'Guardar cambios' : 'Crear producto')}
     </form>`;
   return marcoModal(p ? 'Editar producto' : 'Nuevo producto', p ? esc(p.sku || 'Sin SKU') : 'Completa la ficha; solo el nombre es obligatorio.', cuerpo, true);
@@ -3493,6 +3654,7 @@ async function guardarProducto(form){
     notas: fd.get('notas').trim() || null,
   };
   if(state.cols.garantiaProd) datos.garantia_dias = leerGarantia(fd);
+  if(state.cols.descripcionProd && fd.has('descripcion_publica')) datos.descripcion_publica = String(fd.get('descripcion_publica')).trim() || null;
   if(!datos.nombre){ toast('El nombre es obligatorio.','error'); return; }
 
   const archivoInput = $('#campoImagenProducto');
@@ -4180,12 +4342,13 @@ function avisoSinLibreria(err){
 async function detectarColumnas(){
   if(state.cols.revisado) return;
   try{
-    const [a, b] = await Promise.all([
+    const [a, b, c] = await Promise.all([
       supa.from('productos').select('garantia_dias').limit(1),
       supa.from('venta_items').select('garantia_dias').limit(1),
+      supa.from('productos').select('descripcion_publica').limit(1),
     ]);
-    state.cols = { garantiaProd: !a.error, garantiaItem: !b.error, revisado: true };
-  }catch(e){ state.cols = { garantiaProd:false, garantiaItem:false, revisado:true }; }
+    state.cols = { garantiaProd: !a.error, garantiaItem: !b.error, descripcionProd: !c.error, revisado: true };
+  }catch(e){ state.cols = { garantiaProd:false, garantiaItem:false, descripcionProd:false, revisado:true }; }
 }
 
 /* ---------- fechas y textos ---------- */
@@ -5377,6 +5540,7 @@ document.addEventListener('DOMContentLoaded', () => {
     else if(accion==='generar-reporte-mensual'){ generarReporteMensualImprimible(); }
     else if(accion==='generar-reporte-anual'){ generarReporteAnualImprimible(); }
     else if(accion==='exportar-backup'){ exportarBackup(); }
+    else if(accion==='recargar-tienda-web'){ state.tiendaWeb.estado = 'nuevo'; render(); }
     else if(accion==='copiar-link'){
       navigator.clipboard.writeText(id).then(()=>toast('Link copiado.','success')).catch(()=>toast('No se pudo copiar.','error'));
     }
@@ -5403,11 +5567,17 @@ document.addEventListener('DOMContentLoaded', () => {
     else if(form.id === 'formStock') guardarStockRapido(form);
     else if(form.id === 'formNuevaCategoria') crearCategoria(form);
     else if(form.id === 'formAjustes') guardarAjustesNegocio(form);
+    else if(form.id === 'formTiendaWeb') guardarContenidoTienda(form);
     else if(form.id === 'formReponer') registrarReposicion(form);
   });
 
   app.addEventListener('input', (e) => {
     if(e.target.id === 'campoPrecioVenta'){ e.target.dataset.tocado = '1'; }
+    if(e.target.closest && e.target.closest('#formTiendaWeb')){
+      // Guarda lo escrito, para no perderlo si la app se redibuja por un cambio en tiempo real
+      if(e.target.name && e.target.name !== 'clave_admin') state.tiendaWeb.borrador[e.target.name] = e.target.value;
+      previaBannerTienda();
+    }
   });
 
   document.addEventListener('keydown', (e) => {
